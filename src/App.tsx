@@ -99,6 +99,7 @@ import SuperAdminRestaurantsPage from './pages/dashboard/admin/SuperAdminRestaur
 import PermissionsManagementPage from './pages/dashboard/admin/PermissionsManagementPage'
 import SuperAdminAnalyticsPage from './pages/dashboard/admin/SuperAdminAnalyticsPage'
 import AdminProfilePage from './pages/dashboard/admin/AdminProfilePage'
+import AdminSmsPage from './pages/dashboard/admin/AdminSmsPage'
 import AdminReviewsPage from './pages/dashboard/admin/AdminReviewsPage'
 import AdminMessagesPage from './pages/dashboard/admin/AdminMessagesPage'
 import AdminNotificationsPage from './pages/dashboard/admin/AdminNotificationsPage'
@@ -220,6 +221,7 @@ function App() {
                 <Route path="analytics" element={<SuperAdminAnalyticsPage />} />
                 <Route path="permissions" element={<PermissionsManagementPage />} />
                 <Route path="profile" element={<AdminProfilePage />} />
+                <Route path="sms" element={<AdminSmsPage />} />
                 <Route path="homepage" element={<HomepageManagementPage />} />
                 <Route path="flash-sales" element={<FlashSalesManagementPage />} />
                 <Route path="revenue" element={<AdminRevenuePage />} />
@@ -248,6 +250,7 @@ function App() {
                 <Route path="reports" element={<SuperAdminReportsPage />} />
                 <Route path="permissions" element={<PermissionsManagementPage />} />
                 <Route path="profile" element={<AdminProfilePage />} />
+                <Route path="sms" element={<AdminSmsPage />} />
                 <Route path="homepage" element={<HomepageManagementPage />} />
                 <Route path="flash-sales" element={<FlashSalesManagementPage />} />
                 <Route path="revenue" element={<AdminRevenuePage />} />

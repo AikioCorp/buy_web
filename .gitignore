@@ -7,3 +7,4 @@ dist-ssr
 .env.production
 .env.*.local
 .DS_Store
+client_secret_google.json
