@@ -50,54 +50,76 @@ export const reviewsService = {
     if (filters?.page) params.append('page', filters.page.toString());
     if (filters?.limit) params.append('limit', filters.limit.toString());
 
-    return await apiClient.get<{ results: Review[]; count: number }>(`/api/reviews?${params.toString()}`);
+    return await apiClient.get<{ results: Review[]; count: number }>(`/api/reviews/admin/list?${params.toString()}`);
   },
 
   /**
    * Get reviews for a product
    */
   async getProductReviews(productId: number) {
-    return await apiClient.get<{ results: Review[]; count: number }>(`/api/products/${productId}/reviews`);
+    return await apiClient.get<{ results: Review[]; count: number }>(`/api/reviews?product_id=${productId}`);
   },
 
   /**
    * Get reviews for a shop
    */
   async getShopReviews(shopId: number) {
-    return await apiClient.get<{ results: Review[]; count: number }>(`/api/shops/${shopId}/reviews`);
+    return await apiClient.get<{ results: Review[]; count: number }>(`/api/reviews?shop_id=${shopId}`);
+  },
+
+  /**
+   * Create review for a product
+   */
+  async createProductReview(productId: number, rating: number, comment?: string) {
+    return await apiClient.post(`/api/reviews/product`, { product_id: productId, rating, comment });
+  },
+
+  /**
+   * Create review for a shop
+   */
+  async createShopReview(shopId: number, rating: number, comment?: string) {
+    return await apiClient.post(`/api/reviews/shop`, { store_id: shopId, rating, comment });
   },
 
   /**
    * Approve a review
    */
-  async approveReview(id: number) {
-    return await apiClient.post(`/api/reviews/${id}/approve`, {});
+  async approveReview(id: number, note?: string) {
+    return await apiClient.patch(`/api/reviews/admin/${id}/approve`, { note });
   },
 
   /**
    * Reject a review
    */
   async rejectReview(id: number, reason?: string) {
-    return await apiClient.post(`/api/reviews/${id}/reject`, { reason });
+    return await apiClient.patch(`/api/reviews/admin/${id}/reject`, { note: reason });
   },
 
   /**
-   * Delete a review
+   * Delete a review (client)
    */
   async deleteReview(id: number) {
     return await apiClient.delete(`/api/reviews/${id}`);
   },
 
   /**
-   * Get review stats
+   * Delete a review (admin)
+   */
+  async deleteReviewAdmin(id: number) {
+    return await apiClient.delete(`/api/reviews/admin/${id}`);
+  },
+
+  /**
+   * Get review stats (admin)
    */
   async getStats() {
     return await apiClient.get<{
+      success: boolean;
       total: number;
       pending: number;
       approved: number;
       rejected: number;
       average_rating: number;
-    }>('/api/reviews/stats');
+    }>('/api/reviews/admin/stats');
   },
 };

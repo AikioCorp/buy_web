@@ -7,6 +7,7 @@ import { useFavoritesStore } from '@/store/favoritesStore'
 import { useAuthStore } from '@/store/authStore'
 import { apiClient } from '@/lib/api/apiClient'
 import { useToast } from '@/components/Toast'
+import { reviewsService } from '@/lib/api/reviewsService'
 import { LoginPopup } from '@/components/LoginPopup'
 import { WhatsAppPhonePopup } from '@/components/WhatsAppPhonePopup'
 import { Button } from '@/components/Button'
@@ -43,7 +44,7 @@ export function ProductDetailPage() {
   const [selectedImageIndex, setSelectedImageIndex] = useState(0)
   const [showLoginPopup, setShowLoginPopup] = useState(false)
   const [reviews, setReviews] = useState<Review[]>([])
-  const [newReview, setNewReview] = useState({ rating: 5, comment: '' })
+  const [newReview, setNewReview] = useState({ rating: 0, comment: '' })
   const [showReviewForm, setShowReviewForm] = useState(false)
   const [similarProducts, setSimilarProducts] = useState<Product[]>([])
   const [showImageModal, setShowImageModal] = useState(false)
@@ -71,6 +72,31 @@ export function ProductDetailPage() {
       return () => clearInterval(refreshInterval)
     }
   }, [id])
+
+  // Charger les avis du produit depuis l'API
+  useEffect(() => {
+    const fetchReviews = async () => {
+      if (product?.id) {
+        try {
+          const response = await apiClient.get<any>(`/api/reviews?product_id=${product.id}&status=approved`)
+          if (response.data?.results) {
+            const formatted = response.data.results.map((r: any) => ({
+              id: r.id,
+              user: r.user ? `${r.user.first_name || ''} ${r.user.last_name?.charAt(0) || ''}.` : 'Anonyme',
+              rating: r.rating,
+              comment: r.comment || '',
+              date: new Date(r.created_at).toISOString().split('T')[0],
+              helpful: r.helpful_count || 0
+            }))
+            setReviews(formatted)
+          }
+        } catch (error) {
+          console.error('Error fetching reviews:', error)
+        }
+      }
+    }
+    fetchReviews()
+  }, [product?.id])
 
   const loadProduct = useCallback(async (silent = false) => {
     try {
@@ -371,27 +397,41 @@ export function ProductDetailPage() {
     }
   }
 
-  const handleSubmitReview = () => {
+  const handleSubmitReview = async () => {
     if (!user) {
       setShowLoginPopup(true)
+      return
+    }
+    if (newReview.rating === 0) {
+      showToast('Veuillez sélectionner une note', 'error')
       return
     }
     if (!newReview.comment.trim()) {
       showToast('Veuillez écrire un commentaire', 'error')
       return
     }
-    const review: Review = {
-      id: Date.now(),
-      user: user.first_name ? `${user.first_name} ${user.last_name?.charAt(0) || ''}.` : user.email.split('@')[0],
-      rating: newReview.rating,
-      comment: newReview.comment,
-      date: new Date().toISOString().split('T')[0],
-      helpful: 0
+    try {
+      const response = await reviewsService.createProductReview(product!.id, newReview.rating, newReview.comment)
+      
+      if (!response.error) {
+        const review: Review = {
+          id: response.data?.data?.id || Date.now(),
+          user: user.first_name ? `${user.first_name} ${user.last_name?.charAt(0) || ''}.` : user.email.split('@')[0],
+          rating: newReview.rating,
+          comment: newReview.comment,
+          date: new Date().toISOString().split('T')[0],
+          helpful: 0
+        }
+        setReviews([review, ...reviews])
+        setNewReview({ rating: 0, comment: '' })
+        setShowReviewForm(false)
+        showToast('Merci ! Votre avis a été publié avec succès.', 'success')
+      } else {
+        showToast(response.error, 'error')
+      }
+    } catch (err: any) {
+      showToast(err.message || 'Erreur de connexion', 'error')
     }
-    setReviews([review, ...reviews])
-    setNewReview({ rating: 5, comment: '' })
-    setShowReviewForm(false)
-    showToast('Merci pour votre avis !', 'success')
   }
 
   const averageRating = reviews.length > 0
@@ -640,14 +680,14 @@ export function ProductDetailPage() {
             )}
 
             {/* Store link */}
-            {product.store && (
+            {(product.shop || product.store) && (
               <Link
-                to={`/shops/${product.store.slug || product.store.id}`}
-                className="inline-flex items-center gap-2 px-3 py-2 bg-gray-100 rounded-lg text-gray-700 hover:bg-gray-200 transition-colors"
+                to={`/shops/${(product.shop || product.store).slug || (product.shop || product.store).id}`}
+                className="inline-flex items-center gap-2 px-4 py-2.5 bg-gray-50 border border-gray-100 hover:border-gray-200 rounded-2xl text-gray-700 hover:bg-gray-100 transition-all font-medium text-sm w-fit mt-1"
               >
-                <Store className="h-4 w-4" />
-                <span className="font-medium text-sm">{product.store.name}</span>
-                <ChevronRight className="w-4 h-4" />
+                <Store className="h-4.5 w-4.5 text-green-600" />
+                <span>Vendu par : <strong className="text-gray-900">{(product.shop || product.store).name}</strong></span>
+                <ChevronRight className="w-4 h-4 text-gray-400" />
               </Link>
             )}
 

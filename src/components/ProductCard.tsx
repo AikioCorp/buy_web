@@ -1,4 +1,4 @@
-﻿import { useState } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Heart, ShoppingCart, Eye, Star } from 'lucide-react'
 import { useCartStore } from '@/store/cartStore'
@@ -169,10 +169,26 @@ export function ProductCard({ product, showDiscount = false, dark = false }: Pro
         
         {/* Rating */}
         <div className="flex items-center gap-1 mt-2">
-          {[...Array(5)].map((_, i) => (
-            <Star key={i} className={`w-3 h-3 ${i < 4 ? 'text-yellow-400 fill-yellow-400' : dark ? 'text-white/30' : 'text-gray-300'}`} />
-          ))}
-          <span className={`text-xs ml-1 ${dark ? 'text-white/60' : 'text-gray-500'}`}>(4.0)</span>
+          {[...Array(5)].map((_, i) => {
+            const ratingValue = Number(product.average_rating) || 0;
+            return (
+              <Star
+                key={i}
+                className={`w-3 h-3 ${
+                  i < Math.round(ratingValue)
+                    ? 'text-yellow-400 fill-yellow-400'
+                    : dark
+                    ? 'text-white/30'
+                    : 'text-gray-300'
+                }`}
+              />
+            );
+          })}
+          <span className={`text-xs ml-1 ${dark ? 'text-white/60' : 'text-gray-500'}`}>
+            {product.reviews_count && product.reviews_count > 0
+              ? `(${Number(product.average_rating).toFixed(1)})`
+              : '(0.0)'}
+          </span>
         </div>
         
         {/* Price */}

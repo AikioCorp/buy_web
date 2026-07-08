@@ -157,6 +157,19 @@ export function Navbar() {
     return () => window.removeEventListener('scroll', handleScroll)
   }, [])
 
+  // Fermer les mega menus si on clique ailleurs dans la page
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      const target = event.target as HTMLElement;
+      if (!target.closest('.lg\\:flex')) {
+        setShowShopsMegaMenu(false);
+        setShowCategoriesMegaMenu(false);
+      }
+    };
+    document.addEventListener('click', handleClickOutside);
+    return () => document.removeEventListener('click', handleClickOutside);
+  }, [])
+
   // Charger les catégories depuis l'API (endpoint public uniquement)
   useEffect(() => {
     const loadData = async () => {

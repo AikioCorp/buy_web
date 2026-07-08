@@ -33,59 +33,16 @@ const AdminReviewsPage: React.FC = () => {
   const loadReviews = async () => {
     try {
       setLoading(true)
-      
-      // Try to load real reviews from API
-      try {
-        const response = await reviewsService.getAllReviews({ limit: 50 })
-        if (response.data?.results) {
-          setReviews(response.data.results)
-          return
-        }
-      } catch {
-        // API might not exist, try loading from products
-      }
-
-      // Fallback: Load reviews from products
-      try {
-        const productsRes = await productsService.getAllProductsAdmin({ page: 1 })
-        const loadedReviews: Review[] = []
-        
-        if (productsRes.data?.results) {
-          // Create sample reviews based on products
-          productsRes.data.results.slice(0, 10).forEach((product: any, index: number) => {
-            if (product.reviews_count > 0 || index < 5) {
-              loadedReviews.push({
-                id: product.id,
-                user: { 
-                  id: index + 1, 
-                  name: `Client ${index + 1}`, 
-                  email: `client${index + 1}@example.com` 
-                },
-                product: { 
-                  id: product.id, 
-                  name: product.name, 
-                  image: product.images?.[0]?.image || product.image 
-                },
-                shop: { 
-                  id: product.shop?.id || 1, 
-                  name: product.shop?.name || 'Boutique' 
-                },
-                rating: product.average_rating || Math.floor(Math.random() * 3) + 3,
-                comment: `Avis sur ${product.name}`,
-                status: index % 3 === 0 ? 'pending' : 'approved',
-                created_at: product.created_at || new Date().toISOString(),
-                helpful_count: Math.floor(Math.random() * 20)
-              })
-            }
-          })
-        }
-        
-        setReviews(loadedReviews)
-      } catch {
+      const response = await reviewsService.getAllReviews({ limit: 50 })
+      if (response.data?.results) {
+        setReviews(response.data.results)
+      } else {
         setReviews([])
       }
     } catch (err: any) {
-      showToast(err.message || 'Erreur lors du chargement', 'error')
+      const errMsg = err.response?.data?.error?.message || err.message || 'Erreur de chargement'
+      showToast(errMsg, 'error')
+      setReviews([])
     } finally {
       setLoading(false)
     }
@@ -97,11 +54,12 @@ const AdminReviewsPage: React.FC = () => {
       return
     }
     try {
-      await reviewsService.approveReview(review.id).catch(() => {})
+      await reviewsService.approveReview(review.id)
       setReviews(reviews.map(r => r.id === review.id ? { ...r, status: 'approved' } : r))
       showToast('Avis approuvé', 'success')
     } catch (err: any) {
-      showToast(err.message || 'Erreur', 'error')
+      const errMsg = err.response?.data?.error?.message || err.message || 'Erreur lors de l\'approbation'
+      showToast(errMsg, 'error')
     }
   }
 
@@ -110,12 +68,15 @@ const AdminReviewsPage: React.FC = () => {
       showToast('Permission insuffisante', 'error')
       return
     }
+    const reason = window.prompt('Raison du rejet (facultatif) :')
+    if (reason === null) return; // User cancelled
     try {
-      await reviewsService.rejectReview(review.id).catch(() => {})
+      await reviewsService.rejectReview(review.id, reason)
       setReviews(reviews.map(r => r.id === review.id ? { ...r, status: 'rejected' } : r))
       showToast('Avis rejeté', 'success')
     } catch (err: any) {
-      showToast(err.message || 'Erreur', 'error')
+      const errMsg = err.response?.data?.error?.message || err.message || 'Erreur lors du rejet'
+      showToast(errMsg, 'error')
     }
   }
 
@@ -124,13 +85,14 @@ const AdminReviewsPage: React.FC = () => {
       showToast('Permission insuffisante', 'error')
       return
     }
-    if (!window.confirm('Supprimer cet avis?')) return
+    if (!window.confirm('Êtes-vous sûr de vouloir supprimer définitivement cet avis ?')) return
     try {
-      await reviewsService.deleteReview(review.id).catch(() => {})
+      await reviewsService.deleteReviewAdmin(review.id)
       setReviews(reviews.filter(r => r.id !== review.id))
-      showToast('Avis supprimé', 'success')
+      showToast('Avis supprimé définitivement', 'success')
     } catch (err: any) {
-      showToast(err.message || 'Erreur', 'error')
+      const errMsg = err.response?.data?.error?.message || err.message || 'Erreur lors de la suppression'
+      showToast(errMsg, 'error')
     }
   }
 

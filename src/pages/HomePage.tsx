@@ -1,4 +1,4 @@
-﻿import { useEffect, useState, useMemo, useRef, useCallback } from 'react'
+import { useEffect, useState, useMemo, useRef, useCallback } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   Package, ShoppingCart, Star, ChevronRight, Truck, Shield,
@@ -679,14 +679,25 @@ export function HomePage() {
   const modeBaseProducts = useMemo(
     () => {
       const products = getProductsByCategoryIds(SECTION_CATEGORIES.mode);
+      
+      // Ajout de filtres par mots-clés de catégorie (slug / nom) pour plus de robustesse si les IDs ont changé
+      const modeKeywords = ['mode', 'vetement', 'vêtement', 'clothing', 'chaussure', 'shoe', 'accessoire', 'accessory', 'bijoux', 'montre', 'sacs', 'homme', 'femme'];
+      const extraProducts = allProducts.filter((p: any) => {
+        if (!p.category_id) return false;
+        const catName = (p.category?.name || '').toLowerCase();
+        const catSlug = (p.category?.slug || '').toLowerCase();
+        return modeKeywords.some(k => catName.includes(k) || catSlug.includes(k));
+      });
+
+      const combined = [...products, ...extraProducts].filter(
+        (p, index, self) => self.findIndex(t => t.id === p.id) === index
+      );
+
       if (import.meta.env.DEV) {
-        console.log('🎨 Mode base products computed:', products.length, 'from', allProducts.length, 'total products');
+        console.log('🎨 Mode base products computed:', combined.length, 'from', allProducts.length, 'total products');
         console.log('🎯 Looking for category IDs:', SECTION_CATEGORIES.mode);
-        if (products.length > 0) {
-          console.log('📋 Sample mode product:', products[0]);
-        }
       }
-      return products;
+      return combined;
     },
     [allProducts]
   );
@@ -1015,7 +1026,8 @@ export function HomePage() {
     }
     if (notMen.length > 0) return shuffleArray([...notMen]);
 
-    return [];
+    // 3) Dernier recours : tous les produits mode (ne jamais laisser la section vide)
+    return shuffleArray([...modeBaseProducts]);
   };
 
   const modeWomenProducts = useMemo(
@@ -1570,7 +1582,7 @@ export function HomePage() {
                       <p className="text-white/90 text-sm mb-2">{shop.category || shop.city || 'Boutique'}</p>
                       <div className="flex items-center gap-1 mt-2">
                         <Star className="w-4 h-4 fill-yellow-300 text-yellow-300" />
-                        <span className="text-sm font-semibold">{shop.rating || 4.5}</span>
+                        <span className="text-sm font-semibold">{(shop.rating !== undefined && shop.rating !== null) ? Number(shop.rating).toFixed(1) : '0.0'}</span>
                       </div>
                     </div>
                   </Link>
