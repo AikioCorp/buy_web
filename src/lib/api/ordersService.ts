@@ -122,6 +122,13 @@ export const ordersService = {
   },
 
   /**
+   * Télécharger la facture ou le reçu de paiement au format PDF
+   */
+  async downloadOrderReceiptPdf(id: number) {
+    return apiClient.getBlob(`/api/orders/${id}/receipt/pdf`);
+  },
+
+  /**
    * Récupérer les commandes du vendeur (pour sa boutique)
    */
   async getVendorOrders(params?: {

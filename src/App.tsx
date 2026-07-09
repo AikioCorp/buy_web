@@ -32,6 +32,7 @@ import { ContactPage } from './pages/ContactPage'
 import { FAQPage } from './pages/FAQPage'
 import { TermsPage } from './pages/TermsPage'
 import { PrivacyPolicyPage } from './pages/PrivacyPolicyPage'
+import { DeleteAccountPage } from './pages/DeleteAccountPage'
 import { AuthCallback } from './pages/AuthCallback'
 import { AuthSuccess } from './pages/AuthSuccess'
 import { ResetPasswordPage } from './pages/ResetPasswordPage'
@@ -160,6 +161,7 @@ function App() {
                 <Route path="faq" element={<FAQPage />} />
                 <Route path="terms" element={<TermsPage />} />
                 <Route path="privacy" element={<PrivacyPolicyPage />} />
+                <Route path="delete-account" element={<DeleteAccountPage />} />
               </Route>
 
               {/* Routes du dashboard vendeur */}

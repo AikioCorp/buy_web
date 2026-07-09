@@ -48,6 +48,10 @@ class NotificationsService {
     return apiClient.post(`/api/notifications/${id}/read`, {});
   }
 
+  async markAsClicked(id: number) {
+    return apiClient.post(`/api/notifications/${id}/click`, {});
+  }
+
   async markAllAsRead() {
     return apiClient.post('/api/notifications/read-all', {});
   }

@@ -415,7 +415,7 @@ export function ProductDetailPage() {
       
       if (!response.error) {
         const review: Review = {
-          id: response.data?.data?.id || Date.now(),
+          id: (response as any).data?.id || (response as any).data?.data?.id || Date.now(),
           user: user.first_name ? `${user.first_name} ${user.last_name?.charAt(0) || ''}.` : user.email.split('@')[0],
           rating: newReview.rating,
           comment: newReview.comment,

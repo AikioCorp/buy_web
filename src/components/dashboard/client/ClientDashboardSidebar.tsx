@@ -10,7 +10,8 @@ import {
   Settings,
   MessageSquare,
   Bell,
-  Ticket
+  Ticket,
+  LogOut
 } from 'lucide-react'
 import { useAuthStore } from '../../../stores/authStore'
 
@@ -45,13 +46,18 @@ type ClientDashboardSidebarProps = {
 }
 
 const ClientDashboardSidebar: React.FC<ClientDashboardSidebarProps> = ({ isOpen, onClose }) => {
-  const { user, role } = useAuthStore()
+  const { user, role, logout } = useAuthStore()
 
   // Only close sidebar on mobile when clicking a link
   const handleLinkClick = () => {
     if (typeof window !== 'undefined' && window.innerWidth < 1024) {
       onClose?.()
     }
+  }
+
+  const handleLogout = async () => {
+    await logout()
+    window.location.href = '/'
   }
 
   return (
@@ -114,6 +120,20 @@ const ClientDashboardSidebar: React.FC<ClientDashboardSidebarProps> = ({ isOpen,
           </div>
         </div>
       )}
+
+      {/* Déconnexion */}
+      <div className="p-3 border-t border-gray-100">
+        <button 
+          onClick={handleLogout}
+          className={`w-full flex items-center gap-3 py-3 text-gray-600 hover:bg-red-50 hover:text-red-600 rounded-xl transition-all ${
+            isOpen ? 'px-4' : 'px-2 justify-center'
+          }`}
+          title={!isOpen ? 'Déconnexion' : undefined}
+        >
+          <LogOut size={20} />
+          {isOpen && <span className="font-medium">Déconnexion</span>}
+        </button>
+      </div>
     </aside>
   )
 }

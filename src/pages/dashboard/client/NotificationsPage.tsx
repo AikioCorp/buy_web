@@ -1,9 +1,11 @@
 import React from 'react'
 import { Bell, Check, Trash2, Package, MessageSquare, Tag, AlertCircle } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
 import { useNotifications } from '../../../hooks/useNotifications'
 
 const NotificationsPage: React.FC = () => {
-  const { notifications, isLoading, unreadCount, markAsRead, markAllAsRead, deleteNotification } = useNotifications()
+  const navigate = useNavigate()
+  const { notifications, isLoading, unreadCount, markAsRead, markAsClicked, markAllAsRead, deleteNotification } = useNotifications()
 
   const getNotificationIcon = (type: string) => {
     switch (type) {
@@ -35,7 +37,8 @@ const NotificationsPage: React.FC = () => {
     }
   }
 
-  const handleMarkAsRead = async (id: number) => {
+  const handleMarkAsRead = async (id: number, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation()
     await markAsRead(id)
   }
 
@@ -43,9 +46,17 @@ const NotificationsPage: React.FC = () => {
     await markAllAsRead()
   }
 
-  const handleDelete = async (id: number) => {
+  const handleDelete = async (id: number, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation()
     if (confirm('Êtes-vous sûr de vouloir supprimer cette notification ?')) {
       await deleteNotification(id)
+    }
+  }
+
+  const handleNotificationClick = async (notification: any) => {
+    await markAsClicked(notification.id)
+    if (notification.link) {
+      navigate(notification.link)
     }
   }
 
@@ -110,7 +121,8 @@ const NotificationsPage: React.FC = () => {
           {notifications.map((notification) => (
             <div
               key={notification.id}
-              className={`bg-white rounded-lg shadow p-4 flex items-start gap-4 ${!notification.is_read ? 'border-l-4 border-green-600' : ''
+              onClick={() => handleNotificationClick(notification)}
+              className={`bg-white rounded-lg shadow p-4 flex items-start gap-4 cursor-pointer hover:bg-gray-50 transition-colors ${!notification.is_read ? 'border-l-4 border-green-600' : ''
                 }`}
             >
               <div className={`p-3 rounded-lg ${getNotificationColor(notification.type)}`}>
@@ -133,7 +145,7 @@ const NotificationsPage: React.FC = () => {
                 <div className="flex gap-2 mt-3">
                   {!notification.is_read && (
                     <button
-                      onClick={() => handleMarkAsRead(notification.id)}
+                      onClick={(e) => handleMarkAsRead(notification.id, e)}
                       className="text-xs px-3 py-1 bg-green-50 text-green-600 rounded hover:bg-green-100 flex items-center gap-1"
                     >
                       <Check size={14} />
@@ -141,7 +153,7 @@ const NotificationsPage: React.FC = () => {
                     </button>
                   )}
                   <button
-                    onClick={() => handleDelete(notification.id)}
+                    onClick={(e) => handleDelete(notification.id, e)}
                     className="text-xs px-3 py-1 bg-red-50 text-red-600 rounded hover:bg-red-100 flex items-center gap-1"
                   >
                     <Trash2 size={14} />

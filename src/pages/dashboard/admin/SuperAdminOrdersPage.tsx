@@ -142,6 +142,10 @@ const SuperAdminOrdersPage: React.FC = () => {
   const [addProductResults, setAddProductResults] = useState<any[]>([])
   const [addProductLoading, setAddProductLoading] = useState(false)
 
+  // Indisponibilités multiples et confirmation
+  const [unavailableProductIds, setUnavailableProductIds] = useState<number[]>([])
+  const [isConfirmUnavailableModalOpen, setIsConfirmUnavailableModalOpen] = useState(false)
+
   // Filtres avancés
   const [selectedShopId, setSelectedShopId] = useState<number | null>(null)
 
@@ -243,6 +247,7 @@ const SuperAdminOrdersPage: React.FC = () => {
   }
 
   const handleViewOrder = (order: Order) => {
+    setUnavailableProductIds([])
     setViewingOrder(order)
     setIsViewModalOpen(true)
   }
@@ -355,6 +360,58 @@ const SuperAdminOrdersPage: React.FC = () => {
     }
     const url = `/products/${slug || productId}`
     window.open(url, '_blank')
+  }
+
+  const toggleProductUnavailable = (productId: number) => {
+    setUnavailableProductIds(prev => {
+      if (prev.includes(productId)) {
+        return prev.filter(id => id !== productId)
+      } else {
+        return [...prev, productId]
+      }
+    })
+  }
+
+  const handleConfirmMarkUnavailable = async () => {
+    if (!viewingOrder || unavailableProductIds.length === 0) return
+
+    try {
+      setIsConfirmUnavailableModalOpen(false)
+      setLoading(true)
+      const items = (viewingOrder as any).order_items || viewingOrder.items || []
+      const updatedItems = items
+        .filter((i: any) => !unavailableProductIds.includes(i.product_id || i.product?.id))
+        .map((i: any) => ({
+          product_id: i.product_id || i.product?.id,
+          quantity: i.quantity,
+          variant_id: i.variant_id || undefined,
+        }))
+
+      if (updatedItems.length === 0) {
+        showToast("Vous ne pouvez pas retirer tous les produits de la commande. Veuillez plutôt annuler la commande.", 'error')
+        setLoading(false)
+        return
+      }
+
+      const res = await ordersService.updateOrderItems(viewingOrder.id, {
+        items: updatedItems,
+      })
+
+      if (res.error) {
+        showToast(res.error, 'error')
+        setLoading(false)
+        return
+      }
+
+      showToast("La commande a été mise à jour et le client a été notifié !", 'success')
+      setUnavailableProductIds([])
+      setIsViewModalOpen(false)
+      loadOrders()
+    } catch (err: any) {
+      console.error(err)
+      showToast("Erreur lors de la mise à jour de la commande.", 'error')
+      setLoading(false)
+    }
   }
 
   // === Edit Order Handlers ===
@@ -954,9 +1011,28 @@ const SuperAdminOrdersPage: React.FC = () => {
                               {storeName && <span className="ml-2 px-2 py-0.5 bg-indigo-100 text-indigo-700 rounded-full text-xs font-medium">{storeName}</span>}
                             </div>
                           </div>
-                          <div className="text-right">
-                            <div className="text-sm text-gray-500">{formatPrice(item.unit_price)} × {item.quantity}</div>
-                            <div className="font-bold text-green-600">{formatPrice(item.total_price)}</div>
+                          <div className="text-right flex flex-col items-end gap-2">
+                            <div>
+                              <div className="text-sm text-gray-500">{formatPrice(item.unit_price)} × {item.quantity}</div>
+                              <div className="font-bold text-green-600">{formatPrice(item.total_price)}</div>
+                            </div>
+                            {['pending', 'confirmed'].includes(viewingOrder.status) && (
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  toggleProductUnavailable(item.product_id || item.product?.id);
+                                }}
+                                className={`px-2.5 py-1 text-[11px] font-bold rounded-lg transition-all flex items-center gap-1 border ${
+                                  unavailableProductIds.includes(item.product_id || item.product?.id)
+                                    ? 'bg-red-600 border-red-600 text-white shadow-sm'
+                                    : 'bg-red-50 hover:bg-red-100 text-red-600 border-red-200'
+                                }`}
+                                title="Signaler en rupture de stock"
+                              >
+                                <AlertTriangle size={12} className={unavailableProductIds.includes(item.product_id || item.product?.id) ? 'text-white' : 'text-red-500'} />
+                                {unavailableProductIds.includes(item.product_id || item.product?.id) ? 'À retirer' : 'Indisponible'}
+                              </button>
+                            )}
                           </div>
                         </div>
                       )
@@ -988,9 +1064,28 @@ const SuperAdminOrdersPage: React.FC = () => {
                             Boutique: {item.product?.store?.name || '-'}
                           </div>
                         </div>
-                        <div className="text-right">
-                          <div className="text-sm text-gray-500">x{item.quantity}</div>
-                          <div className="font-bold text-green-600">{formatPrice(item.unit_price)}</div>
+                        <div className="text-right flex flex-col items-end gap-2">
+                          <div>
+                            <div className="text-sm text-gray-500">x{item.quantity}</div>
+                            <div className="font-bold text-green-600">{formatPrice(item.unit_price)}</div>
+                          </div>
+                          {['pending', 'confirmed'].includes(viewingOrder.status) && (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleProductUnavailable((item as any).product_id || item.product?.id);
+                              }}
+                              className={`px-2.5 py-1 text-[11px] font-bold rounded-lg transition-all flex items-center gap-1 border ${
+                                unavailableProductIds.includes((item as any).product_id || item.product?.id)
+                                  ? 'bg-red-600 border-red-600 text-white shadow-sm'
+                                  : 'bg-red-50 hover:bg-red-100 text-red-600 border-red-200'
+                              }`}
+                              title="Signaler en rupture de stock"
+                            >
+                              <AlertTriangle size={12} className={unavailableProductIds.includes((item as any).product_id || item.product?.id) ? 'text-white' : 'text-red-500'} />
+                              {unavailableProductIds.includes((item as any).product_id || item.product?.id) ? 'À retirer' : 'Indisponible'}
+                            </button>
+                          )}
                         </div>
                       </div>
                     ))
@@ -1001,6 +1096,21 @@ const SuperAdminOrdersPage: React.FC = () => {
                     </div>
                   )}
                 </div>
+                {/* Banner pour indisponibilités multiples */}
+                {unavailableProductIds.length > 0 && (
+                  <div className="mt-6 p-4 bg-red-50 rounded-xl border border-red-200 flex items-center justify-between animate-fade-in flex-shrink-0">
+                    <div className="flex items-center gap-2.5 text-red-800 text-sm font-semibold">
+                      <AlertTriangle size={18} className="text-red-600 animate-pulse" />
+                      <span>{unavailableProductIds.length} produit(s) marqué(s) indisponible(s)</span>
+                    </div>
+                    <button
+                      onClick={() => setIsConfirmUnavailableModalOpen(true)}
+                      className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-bold rounded-lg shadow-sm transition-all hover:scale-105 active:scale-95"
+                    >
+                      Retirer et Notifier ({unavailableProductIds.length})
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -1517,6 +1627,40 @@ const SuperAdminOrdersPage: React.FC = () => {
           </div>
         )
       }
+
+      {/* Confirmation Modal pour indisponibilités multiples */}
+      {isConfirmUnavailableModalOpen && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-[110] p-4 animate-fade-in">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6 border border-gray-100 transform transition-all duration-300 scale-100">
+            <div className="w-12 h-12 bg-red-50 rounded-xl flex items-center justify-center mb-4 text-red-600">
+              <AlertTriangle size={24} className="animate-pulse" />
+            </div>
+            
+            <h3 className="text-lg font-bold text-gray-900 mb-2">
+              Confirmer les indisponibilités
+            </h3>
+            
+            <p className="text-sm text-gray-600 mb-6 leading-relaxed">
+              Vous allez retirer définitivement <strong className="text-red-600">{unavailableProductIds.length} article(s)</strong> de cette commande. Le montant total sera recalculé et le client recevra immédiatement un SMS de modification de commande.
+            </p>
+            
+            <div className="flex gap-3 justify-end">
+              <button
+                onClick={() => setIsConfirmUnavailableModalOpen(false)}
+                className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl font-medium text-sm transition-colors"
+              >
+                Annuler
+              </button>
+              <button
+                onClick={handleConfirmMarkUnavailable}
+                className="px-5 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold text-sm transition-all shadow-md shadow-red-100"
+              >
+                Retirer et Notifier par SMS
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div >
   )
 }

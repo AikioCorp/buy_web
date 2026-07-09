@@ -4,7 +4,7 @@ interface SocialAuthButtonsProps {
   mode?: 'login' | 'register';
 }
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000';
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://buymore-api-production.up.railway.app';
 
 export const SocialAuthButtons: React.FC<SocialAuthButtonsProps> = ({ mode = 'login' }) => {
   const [loading, setLoading] = useState<'google' | 'facebook' | 'apple' | null>(null);

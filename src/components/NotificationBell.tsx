@@ -97,10 +97,14 @@ const NotificationBell: React.FC<NotificationBellProps> = ({ variant = 'light' }
     }
   }
 
-  const handleNotificationClick = (notification: Notification) => {
+  const handleNotificationClick = async (notification: Notification) => {
+    try {
+      await notificationsService.markAsClicked(notification.id)
+    } catch (err) {
+      console.error('Error marking notification as clicked:', err)
+    }
+    setNotifications(prev => prev.map(n => n.id === notification.id ? { ...n, is_read: true } : n))
     if (!notification.is_read) {
-      notificationsService.markAsRead(notification.id)
-      setNotifications(prev => prev.map(n => n.id === notification.id ? { ...n, is_read: true } : n))
       setUnreadCount(prev => Math.max(0, prev - 1))
     }
     if (notification.link) {

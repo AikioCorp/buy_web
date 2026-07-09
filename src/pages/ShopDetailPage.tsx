@@ -87,7 +87,7 @@ export function ShopDetailPage() {
       const response = await reviewsService.createShopReview(shop.id, newReview.rating, newReview.comment)
       
       if (!response.error) {
-        showToast(response.data?.message || response.message || 'Votre avis a été soumis avec succès.', 'success')
+        showToast((response.data as any)?.message || (response as any).message || 'Votre avis a été soumis avec succès.', 'success')
         setNewReview({ rating: 0, comment: '' })
         setShowAddReview(false)
         // Refresh reviews list

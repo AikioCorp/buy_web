@@ -3,7 +3,7 @@
  * Connecté à l'API Node.js + Supabase
  */
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? '';
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://buymore-api-production.up.railway.app';
 
 // Debug : afficher l'URL de l'API seulement en dev
 if (import.meta.env.DEV) {
@@ -166,6 +166,38 @@ class ApiClient {
    */
   async get<T>(endpoint: string): Promise<ApiResponse<T>> {
     return this.request<T>(endpoint, { method: 'GET' });
+  }
+
+  /**
+   * Requête GET pour obtenir un fichier binaire (Blob)
+   */
+  async getBlob(endpoint: string): Promise<ApiResponse<Blob>> {
+    try {
+      const url = `${API_BASE_URL}${endpoint}`;
+      const response = await fetch(url, {
+        method: 'GET',
+        headers: this.getHeaders(),
+      });
+
+      if (!response.ok) {
+        const errorText = await response.text().catch(() => 'Erreur lors du téléchargement');
+        return {
+          error: errorText,
+          status: response.status,
+        };
+      }
+
+      const blob = await response.blob();
+      return {
+        data: blob,
+        status: response.status,
+      };
+    } catch (error) {
+      return {
+        error: error instanceof Error ? error.message : 'Erreur réseau',
+        status: 0,
+      };
+    }
   }
 
   /**

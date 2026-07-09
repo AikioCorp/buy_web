@@ -48,6 +48,19 @@ export function useNotifications() {
     }
   };
 
+  const markAsClicked = async (id: number) => {
+    try {
+      const response = await notificationsService.markAsClicked(id);
+      if (!response.error) {
+        await loadNotifications();
+        return { success: true };
+      }
+      return { success: false, error: response.error };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : 'Erreur' };
+    }
+  };
+
   const markAllAsRead = async () => {
     try {
       const response = await notificationsService.markAllAsRead();
@@ -84,6 +97,7 @@ export function useNotifications() {
     error,
     unreadCount,
     markAsRead,
+    markAsClicked,
     markAllAsRead,
     deleteNotification,
     refresh,
