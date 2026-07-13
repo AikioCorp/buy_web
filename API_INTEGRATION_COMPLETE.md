@@ -1,4 +1,4 @@
-# ✅ Intégration API Django REST - Dashboard Client
+# ✅ Intégration API - Dashboard Client
 
 **Date** : 22 janvier 2026  
 **Statut** : ✅ Toutes les pages connectées à l'API
@@ -7,7 +7,7 @@
 
 ## 📊 Résumé de l'intégration
 
-Toutes les pages du dashboard client sont maintenant **connectées à l'API Django REST** et récupèrent les vraies données du backend.
+Toutes les pages du dashboard client sont maintenant **connectées à l'API backend** et récupèrent les vraies données du backend.
 
 ---
 
@@ -317,7 +317,7 @@ Tous les services sont dans `src/lib/api/` :
 VITE_API_BASE_URL=https://backend.buymore.ml
 ```
 
-### Backend Django REST API
+### Backend API
 Le backend doit implémenter tous les endpoints listés ci-dessus avec :
 - Authentification JWT
 - Permissions appropriées (IsAuthenticated, IsOwner, etc.)
@@ -329,7 +329,7 @@ Le backend doit implémenter tous les endpoints listés ci-dessus avec :
 
 ## ✅ Résultat final
 
-**Toutes les pages du dashboard client sont maintenant connectées à l'API Django REST !**
+**Toutes les pages du dashboard client sont maintenant connectées à l'API !**
 
 - ✅ 9 pages fonctionnelles
 - ✅ 10 hooks personnalisés

@@ -196,7 +196,7 @@ Le dashboard client est maintenant **100% fonctionnel** avec toutes les sections
 
 ## 🔌 Intégration API
 
-### Endpoints Django REST API attendus
+### Endpoints API attendus
 
 ```
 GET    /customers/favorites/
@@ -309,7 +309,7 @@ Le dashboard client BuyMore est maintenant **100% fonctionnel** avec :
 - ✅ 5 hooks personnalisés
 - ✅ Design moderne et responsive
 - ✅ UX optimisée
-- ✅ Intégration Django REST API
+- ✅ Intégration API backend
 - ✅ Gestion d'état avec hooks
 - ✅ Validation des formulaires
 - ✅ États de chargement et erreurs

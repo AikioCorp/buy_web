@@ -5,7 +5,10 @@ import { Loader2, AlertCircle, Smartphone } from 'lucide-react'
 declare global {
   interface Window {
     sendPaymentInfos?: (
-      timestamp:  number,   // 1
+      // 1 — identifiant de transaction côté marchand. DOIT être notre
+      // référence (BM-O{id}-{hex}) : InTouch la renvoie comme
+      // command_number dans le webhook, c'est la clé de rapprochement.
+      transactionId: string | number,
       agencyCode: string,   // 2
       secureCode: string,   // 3
       domain:     string,   // 4
@@ -67,6 +70,9 @@ export function PaymentIntouchPage() {
   const launchRef    = useRef<(() => void) | null>(null)
   const sdkConfigRef = useRef<SdkConfig | null>(null)
   const IS_DEV = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
+  // Sur mobile, le lancement automatique est bloqué par le navigateur
+  // (window.open sans geste utilisateur) → on attend un tap sur le bouton.
+  const IS_MOBILE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
 
   // ── Étape 1 : fetch config depuis le backend ───────────────────────────────
   useEffect(() => {
@@ -114,7 +120,10 @@ export function PaymentIntouchPage() {
       // timestamp, agencyCode, secureCode, domain, returnUrl, cancelUrl,
       // amount, city, email, firstName, lastName, phone
       window.sendPaymentInfos(
-        new Date().getTime(),
+        // Notre référence (PAS un timestamp) : InTouch la renvoie comme
+        // command_number dans le webhook → rapprochement avec la
+        // transaction en base. Un timestamp rendait tout webhook orphelin.
+        reference,
         cfg.agency_code,
         cfg.secure_code,
         cfg.domain,
@@ -129,7 +138,8 @@ export function PaymentIntouchPage() {
       )
     } catch (err: any) {
       console.error('[InTouch] sendPaymentInfos erreur :', err)
-      setSdkError('Erreur lors du lancement. Cliquez sur "Réessayer".')
+      const detail = err?.message ? ` (${err.message})` : ''
+      setSdkError(`Erreur lors du lancement${detail}. Cliquez sur "Réessayer".`)
       setLaunched(false)
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -149,6 +159,10 @@ export function PaymentIntouchPage() {
 
     const doLaunch = () => {
       setSdkReady(true)
+      // Sur mobile, pas de lancement automatique : le navigateur bloque le
+      // window.open du SDK sans geste utilisateur. L'utilisateur tape sur
+      // le bouton "Lancer le paiement" (geste → popup autorisé).
+      if (IS_MOBILE) return
       // Lancer directement plutôt que via useEffect pour éviter le problème
       // de batching React (false→true dans le même cycle = pas de re-render)
       setTimeout(() => launchRef.current?.(), 50)
@@ -243,7 +257,9 @@ export function PaymentIntouchPage() {
               ? 'Chargement du système de paiement…'
               : launched
                 ? 'La fenêtre de paiement est ouverte. Suivez les instructions.'
-                : 'Lancement du paiement…'
+                : IS_MOBILE
+                  ? 'Appuyez sur le bouton pour lancer le paiement.'
+                  : 'Lancement du paiement…'
           }
         </p>
 

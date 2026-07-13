@@ -31,7 +31,7 @@ L'application sera accessible sur **http://localhost:5173**
 web/
 ├── src/
 │   ├── lib/
-│   │   └── api/              # Services API Django REST 🆕
+│   │   └── api/              # Services API 🆕
 │   │       ├── apiClient.ts
 │   │       ├── authService.ts
 │   │       ├── productsService.ts
@@ -63,11 +63,11 @@ web/
 Créer un fichier `.env` :
 
 ```env
-# API Backend Django REST
+# API Backend
 VITE_API_BASE_URL=https://backend.buymore.ml
 
 # Pour le développement local
-# VITE_API_BASE_URL=http://localhost:8000
+# VITE_API_BASE_URL=http://localhost:3000
 ```
 
 ---
@@ -188,7 +188,6 @@ Les services et hooks sont prêts, il faut maintenant :
 
 | Document | Description |
 |----------|-------------|
-| **[MIGRATION_GUIDE.md](MIGRATION_GUIDE.md)** | Guide de migration Supabase → Django REST |
 | **[README.md](README.md)** | Documentation principale |
 | **[INSTALLATION.md](INSTALLATION.md)** | Guide d'installation détaillé |
 | **[STRUCTURE.md](STRUCTURE.md)** | Structure du projet |
@@ -297,7 +296,7 @@ pnpm clean            # Nettoyer node_modules et build
 - **TailwindCSS** - Framework CSS utility-first
 - **Zustand** - State management léger
 - **React Router** - Routing
-- **Django REST API** - Backend
+- **Node.js / Express** - Backend
 
 ---
 
@@ -315,7 +314,7 @@ echo $VITE_API_BASE_URL
 
 ### Erreur de CORS
 
-Le backend Django doit autoriser l'origine du frontend dans `CORS_ALLOWED_ORIGINS`.
+Le backend doit autoriser l'origine du frontend dans sa configuration CORS.
 
 ### Token expiré
 

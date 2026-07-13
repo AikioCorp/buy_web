@@ -6,7 +6,7 @@ Historique des modifications de l'application web BuyMore.
 
 ## [2.0.0] - 2026-01-21
 
-### 🔄 Migration majeure : Supabase → Django REST API
+### 🔄 Migration majeure : Supabase → API backend Node/Express
 
 **Raison** : Unification du backend avec l'application mobile pour une meilleure cohérence et maintenance.
 

@@ -2,7 +2,7 @@
 
 **Date** : 28 janvier 2026  
 **Stack** : React + TypeScript + Vite + TailwindCSS  
-**Backend** : Django REST API (https://backend.buymore.ml)
+**Backend** : Node.js / Express API (https://backend.buymore.ml)
 
 ---
 
@@ -48,7 +48,7 @@ Frontend:
 └── Axios (HTTP client)
 
 Backend:
-└── Django REST Framework (API)
+└── Node.js / Express (API)
 ```
 
 ### Structure des dossiers
