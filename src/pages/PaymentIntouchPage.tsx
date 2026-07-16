@@ -59,6 +59,10 @@ export function PaymentIntouchPage() {
   const city       = searchParams.get('city')      || 'Bamako'
   // Opérateur sélectionné dans le checkout — transmis dans l'URL par le backend
   const provider   = searchParams.get('provider')  || 'orange_money'
+  // channel=app : page ouverte dans la WebView de l'app mobile BuyMore.
+  // window.open y est inutilisable (le SDK crash) → on force la navigation
+  // même-fenêtre et on lance automatiquement (pas de blocage popup).
+  const IS_APP     = searchParams.get('channel') === 'app'
 
   const [sdkConfig,  setSdkConfig]  = useState<SdkConfig | null>(null)
   const [sdkReady,   setSdkReady]   = useState(false)
@@ -116,6 +120,19 @@ export function PaymentIntouchPage() {
 
     try {
       setLaunched(true)
+      // En WebView app : le SDK fait window.open('', 'TouchPay') + form POST
+      // vers cette fenêtre nommée — impossible dans un WebView Android.
+      // On remplace window.open pour que le POST navigue la fenêtre courante
+      // (la passerelle TouchPay fonctionne parfaitement en pleine page).
+      if (IS_APP) {
+        window.open = function (url?: string | URL, name?: string) {
+          try { if (name) window.name = String(name) } catch { /* ignore */ }
+          if (url && url !== '' && url !== 'about:blank') {
+            window.location.href = String(url)
+          }
+          return window
+        } as typeof window.open
+      }
       // Ordre réel attendu par InTouch (vérifié par le comportement observé) :
       // timestamp, agencyCode, secureCode, domain, returnUrl, cancelUrl,
       // amount, city, email, firstName, lastName, phone
@@ -159,10 +176,12 @@ export function PaymentIntouchPage() {
 
     const doLaunch = () => {
       setSdkReady(true)
-      // Sur mobile, pas de lancement automatique : le navigateur bloque le
-      // window.open du SDK sans geste utilisateur. L'utilisateur tape sur
-      // le bouton "Lancer le paiement" (geste → popup autorisé).
-      if (IS_MOBILE) return
+      // Sur mobile (navigateur), pas de lancement automatique : le navigateur
+      // bloque le window.open du SDK sans geste utilisateur. L'utilisateur
+      // tape sur le bouton "Lancer le paiement" (geste → popup autorisé).
+      // Dans la WebView app (IS_APP), on navigue en même-fenêtre : pas de
+      // popup, donc pas de blocage → lancement automatique.
+      if (IS_MOBILE && !IS_APP) return
       // Lancer directement plutôt que via useEffect pour éviter le problème
       // de batching React (false→true dans le même cycle = pas de re-render)
       setTimeout(() => launchRef.current?.(), 50)
