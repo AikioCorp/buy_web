@@ -1115,6 +1115,11 @@ export function HomePage() {
   const handleAddToCart = (e: React.MouseEvent, product: any) => {
     e.preventDefault()
     e.stopPropagation()
+    if (Array.isArray(product?.variants) && product.variants.length > 0) {
+      showToast('Veuillez choisir une variante sur la fiche produit.', 'info')
+      navigate(`/products/${product.slug || product.id}`)
+      return
+    }
     addItem(product, 1)
     showToast(`${product.name} ajouté au panier !`, 'success')
   }

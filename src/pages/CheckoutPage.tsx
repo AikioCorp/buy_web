@@ -1,12 +1,13 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
-import { useCartStore, getEffectivePrice } from '@/store/cartStore'
+import { useCartStore, getEffectivePrice, getCartItemKey, getVariantLabel, normalizeCartItems } from '@/store/cartStore'
 import { useAuthStore } from '@/store/authStore'
 import { useShippingStore } from '@/store/shippingStore'
 import { ordersService } from '@/lib/api/ordersService'
 import { apiClient } from '@/lib/api/apiClient'
 import { mobileMoneyService, type MobileMoneyProvider, PROVIDER_LABELS } from '@/lib/api/mobileMoneyService'
 import { toLocalMsisdn, hasValidMsisdn } from '@/lib/phone'
+import { generateIdempotencyKey } from '@/lib/idempotency'
 import { formatPrice } from '@/lib/utils'
 import { Button } from '@/components/Button'
 import { Card, CardContent } from '@/components/Card'
@@ -99,7 +100,23 @@ export function CheckoutPage() {
   // Empêche la redirection vers /cart pendant le traitement du paiement
   const [isProcessingPayment, setIsProcessingPayment] = useState(false)
   const [orderId, setOrderId] = useState<number | null>(null)
+  const [confirmedOrderNumber, setConfirmedOrderNumber] = useState<string | null>(null)
+  const [confirmedOrderTotal, setConfirmedOrderTotal] = useState<number | null>(null)
+  const [pendingCreatedOrder, setPendingCreatedOrder] = useState<{
+    signature: string
+    orderId: number
+    orderNumber: string | null
+    totalAmount: number | null
+  } | null>(null)
   const [saveAddressForLater, setSaveAddressForLater] = useState(true)
+  const submitLockRef = useRef(false)
+  const idempotencyRef = useRef<{ signature: string; key: string } | null>(null)
+  const pendingCreatedOrderRef = useRef<{
+    signature: string
+    orderId: number
+    orderNumber: string | null
+    totalAmount: number | null
+  } | null>(null)
   
   // Saved addresses from API
   const [savedAddresses, setSavedAddresses] = useState<ShippingAddress[]>([])
@@ -450,15 +467,14 @@ export function CheckoutPage() {
     if (items.length > 0) loadSuggestions()
   }, [items.length])
 
-  const handlePlaceOrder = async () => {
-    setIsLoading(true)
-    setError(null)
-
-    try {
-      // Créer la commande avec l'adresse de livraison
-      const orderData = {
-        items: items.map(item => ({
+  const buildOrderPayload = () => {
+    const normalizedItems = normalizeCartItems(items)
+    return {
+      normalizedItems,
+      orderPayload: {
+        items: normalizedItems.map(item => ({
           product_id: item.product.id,
+          ...(item.variant_id ? { variant_id: item.variant_id } : {}),
           quantity: item.quantity
         })),
         shipping_address: {
@@ -471,110 +487,178 @@ export function CheckoutPage() {
           country: shippingAddress.country
         },
         payment_method: paymentMethod,
-        delivery_fee: freeShipping ? 0 : getDeliveryFee(),
+        order_source: 'website' as const,
         coupon_code: appliedCoupons.length > 0 ? appliedCoupons.map(c => c.code).join(',') : undefined,
         // N'enregistrer l'adresse en base que si l'utilisateur l'a demandé
         save_address: saveAddressForLater,
+      },
+    }
+  }
+
+  const currentAttemptSignature = useMemo(
+    () => JSON.stringify(buildOrderPayload().orderPayload),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [items, shippingAddress, paymentMethod, appliedCoupons, saveAddressForLater],
+  )
+
+  useEffect(() => {
+    if (pendingCreatedOrderRef.current && pendingCreatedOrderRef.current.signature !== currentAttemptSignature) {
+      pendingCreatedOrderRef.current = null
+      setPendingCreatedOrder(null)
+    }
+  }, [currentAttemptSignature])
+
+  const handlePlaceOrder = async () => {
+    if (submitLockRef.current) return
+    submitLockRef.current = true
+    setIsLoading(true)
+    setError(null)
+
+    try {
+      // Créer la commande avec l'adresse de livraison (frais et totaux calculés par le serveur)
+      const { normalizedItems, orderPayload } = buildOrderPayload()
+      const attemptSignature = JSON.stringify(orderPayload)
+
+      if (pendingCreatedOrderRef.current && pendingCreatedOrderRef.current.signature !== attemptSignature) {
+        pendingCreatedOrderRef.current = null
+        setPendingCreatedOrder(null)
+      }
+      if (!idempotencyRef.current || idempotencyRef.current.signature !== attemptSignature) {
+        idempotencyRef.current = {
+          signature: attemptSignature,
+          key: generateIdempotencyKey(),
+        }
       }
 
       try {
-        console.log('🛒 Creating order with data:', orderData)
-        const response = await ordersService.createOrder(orderData)
-        console.log('📦 Order creation response:', response)
+        let resolvedOrderId = pendingCreatedOrderRef.current?.orderId ?? 0
 
-        if (response.error) {
-          console.error('❌ Order error:', response.error)
-          // Extraire le message d'erreur si c'est un objet
-          const errorMessage = typeof response.error === 'object' && response.error !== null
-            ? (response.error as any).message || JSON.stringify(response.error)
-            : String(response.error)
-          setError(errorMessage)
-          return
-        }
+        // Si une commande a déjà été créée pour cette signature exacte (ex. échec d'init paiement),
+        // on réutilise son ID sans rappeler createOrder ni réserver le stock une deuxième fois.
+        if (!resolvedOrderId) {
+          const response = await ordersService.createOrder(orderPayload, {
+            idempotencyKey: idempotencyRef.current.key,
+          })
 
-        if (response.data) {
-          console.log('✅ Order created successfully:', response.data)
-
-          // L'API retourne { success: true, data: { id, ... } }
-          // response.data est l'enveloppe { success, data }, pas l'ordre directement
-          const orderData = (response.data as any)?.data ?? response.data
-          const orderId: number = orderData?.id
-            ?? orderData?.order_id
-            ?? (response.data as any)?.id
-          console.log('📦 orderId resolved:', orderId)
-          setOrderId(orderId)
-
-          // Track order created
-          const orderTotal = getTotal() + getDeliveryFee()
-          const itemsCount = items.reduce((acc, item) => acc + item.quantity, 0)
-          analytics.orderCreated(orderId, orderTotal, itemsCount, 'website')
-
-          // Paiement Mobile Money via InTouch SDK.
-          // Le backend génère une URL /payment/intouch?... avec tous les paramètres
-          // (montant, référence, email, nom) récupérés depuis la commande.
-          if (paymentMethod === 'mobile_money') {
-            setIsProcessingPayment(true)
-
-            if (!orderId) {
-              setIsProcessingPayment(false)
-              setError('Erreur : ID de commande manquant')
-              return
-            }
-
-            // Numéro effectif : champ Mobile Money sinon téléphone de livraison.
-            const effectiveRaw = mobileMoneyNumber.trim() || shippingAddress.phone || ''
-            const phone = toLocalMsisdn(effectiveRaw)
-
-            if (!hasValidMsisdn(phone)) {
-              setIsProcessingPayment(false)
-              setError('Numéro mobile money invalide. Entrez un numéro malien à 8 chiffres.')
-              return
-            }
-
-            console.log('💳 InTouch paiement:', { order_id: orderId, provider: mobileMoneyProvider })
-
-            // Email du client depuis le formulaire de livraison (pas les faux @phone.buymore.ml)
-            const clientEmail = (shippingAddress.email || '').includes('@phone.buymore.ml')
-              ? ''
-              : (shippingAddress.email || '')
-
-            const payRes = await mobileMoneyService.initiateIntouchPayment({
-              order_id:      orderId,
-              phone_number:  `+223${phone}`,
-              provider:      mobileMoneyProvider,
-              customer_email: clientEmail,
-            })
-
-            if (payRes.error || !payRes.data) {
-              setIsProcessingPayment(false)
-              setError(typeof payRes.error === 'string' ? payRes.error : 'Erreur lors de l\'initiation du paiement InTouch')
-              return
-            }
-
-            const tx = payRes.data
-            sessionStorage.setItem('pending_payment_tx',    String(tx.transaction_id))
-            sessionStorage.setItem('pending_payment_order', String(orderId))
-
-            console.log('🔗 Redirecting to InTouch SDK page:', tx.payment_url)
-            window.location.href = tx.payment_url
+          if (response.error) {
+            // Extraire le message d'erreur si c'est un objet
+            const errorMessage = typeof response.error === 'object' && response.error !== null
+              ? (response.error as any).message || JSON.stringify(response.error)
+              : String(response.error)
+            setError(errorMessage)
             return
           }
 
-          // Paiement à la livraison : succès direct
-          clearCart()
-          setOrderSuccess(true)
-        } else {
-          console.error('❌ No data returned from server')
-          setError('Aucune donnée retournée par le serveur')
+          if (!response.data) {
+            setError('Aucune donnée retournée par le serveur')
+            return
+          }
+
+          // L'API retourne { success: true, data: { id, ... } }
+          // response.data est l'enveloppe { success, data }, pas l'ordre directement
+          const createdOrder = (response.data as any)?.data ?? response.data
+          resolvedOrderId = createdOrder?.id
+            ?? createdOrder?.order_id
+            ?? (response.data as any)?.id
+
+          if (!resolvedOrderId) {
+            setError('Erreur : ID de commande manquant')
+            return
+          }
+
+          const resolvedOrderNumber =
+            typeof createdOrder?.order_number === 'string' && createdOrder.order_number.trim()
+              ? createdOrder.order_number.trim()
+              : null
+
+          const rawServerTotal = createdOrder?.total_amount
+          const parsedServerTotal =
+            rawServerTotal !== undefined && rawServerTotal !== null && rawServerTotal !== ''
+              ? Number(rawServerTotal)
+              : Number.NaN
+          const hasValidServerTotal = Number.isFinite(parsedServerTotal) && parsedServerTotal >= 0
+          const serverTotal = hasValidServerTotal ? parsedServerTotal : null
+
+          const pendingRecord = {
+            signature: attemptSignature,
+            orderId: resolvedOrderId,
+            orderNumber: resolvedOrderNumber,
+            totalAmount: serverTotal,
+          }
+          pendingCreatedOrderRef.current = pendingRecord
+          setPendingCreatedOrder(pendingRecord)
+          setOrderId(resolvedOrderId)
+          setConfirmedOrderNumber(resolvedOrderNumber)
+          setConfirmedOrderTotal(serverTotal)
+
+          const fallbackTotal = Math.max(0, getTotal() + (freeShipping ? 0 : getDeliveryFee()) - totalCouponDiscount)
+          const authoritativeTotal = serverTotal ?? fallbackTotal
+
+          // Track order created une seule fois avec montant serveur prioritaire
+          const itemsCount = normalizedItems.reduce((acc, item) => acc + item.quantity, 0)
+          analytics.orderCreated(resolvedOrderId, authoritativeTotal, itemsCount, 'website')
         }
+
+        // Paiement Mobile Money via InTouch SDK.
+        // Le backend génère une URL /payment/intouch?... avec tous les paramètres
+        // (montant, référence, email, nom) récupérés depuis la commande.
+        if (paymentMethod === 'mobile_money') {
+          setIsProcessingPayment(true)
+
+          // Numéro effectif : champ Mobile Money sinon téléphone de livraison.
+          const effectiveRaw = mobileMoneyNumber.trim() || shippingAddress.phone || ''
+          const phone = toLocalMsisdn(effectiveRaw)
+
+          if (!hasValidMsisdn(phone)) {
+            setIsProcessingPayment(false)
+            setError('Numéro mobile money invalide. Entrez un numéro malien à 8 chiffres.')
+            return
+          }
+
+          // Email du client depuis le formulaire de livraison (pas les faux @phone.buymore.ml)
+          const clientEmail = (shippingAddress.email || '').includes('@phone.buymore.ml')
+            ? ''
+            : (shippingAddress.email || '')
+
+          const payRes = await mobileMoneyService.initiateIntouchPayment({
+            order_id:      resolvedOrderId,
+            phone_number:  `+223${phone}`,
+            provider:      mobileMoneyProvider,
+            customer_email: clientEmail,
+          })
+
+          if (payRes.error || !payRes.data) {
+            setIsProcessingPayment(false)
+            setError(typeof payRes.error === 'string' ? payRes.error : 'Erreur lors de l\'initiation du paiement InTouch')
+            return
+          }
+
+          const tx = payRes.data
+          sessionStorage.setItem('pending_payment_tx',    String(tx.transaction_id))
+          sessionStorage.setItem('pending_payment_order', String(resolvedOrderId))
+
+          pendingCreatedOrderRef.current = null
+          setPendingCreatedOrder(null)
+          idempotencyRef.current = null
+          window.location.href = tx.payment_url
+          return
+        }
+
+        // Paiement à la livraison : succès direct
+        pendingCreatedOrderRef.current = null
+        setPendingCreatedOrder(null)
+        idempotencyRef.current = null
+        clearCart()
+        setOrderSuccess(true)
       } catch (apiError: any) {
-        console.error('❌ API Error:', apiError)
+        setIsProcessingPayment(false)
         setError(apiError.message || 'Erreur lors de la création de la commande')
       }
     } catch (err: any) {
-      console.error('Erreur création commande:', err)
+      setIsProcessingPayment(false)
       setError(err.message || 'Une erreur est survenue lors de la création de la commande')
     } finally {
+      submitLockRef.current = false
       setIsLoading(false)
     }
   }
@@ -582,6 +666,11 @@ export function CheckoutPage() {
   const subtotal = getTotal()
   const delivery = freeShipping ? 0 : getDeliveryFee()
   const total = subtotal + delivery - totalCouponDiscount
+  const activePendingOrder =
+    pendingCreatedOrder && pendingCreatedOrder.signature === currentAttemptSignature
+      ? pendingCreatedOrder
+      : null
+  const displayedTotal = activePendingOrder?.totalAmount ?? total
 
   // Order success view
   if (orderSuccess) {
@@ -599,9 +688,14 @@ export function CheckoutPage() {
               <p className="text-gray-600 mb-6">
                 Merci pour votre commande. Vous recevrez un email de confirmation avec les détails de votre commande.
               </p>
-              {orderId && (
-                <p className="text-sm text-gray-500 mb-6">
-                  Numéro de commande: <span className="font-semibold">#{orderId}</span>
+              {(confirmedOrderNumber || orderId) && (
+                <p className="text-sm text-gray-500 mb-2">
+                  Numéro de commande: <span className="font-semibold">#{confirmedOrderNumber || orderId}</span>
+                </p>
+              )}
+              {confirmedOrderTotal !== null && (
+                <p className="text-sm text-gray-700 mb-6">
+                  Total confirmé : <span className="font-semibold">{formatPrice(confirmedOrderTotal, 'XOF')}</span>
                 </p>
               )}
               <div className="flex flex-col sm:flex-row gap-4 justify-center">
@@ -1180,8 +1274,10 @@ export function CheckoutPage() {
                     <h3 className="font-semibold text-gray-900">Articles <span className="text-gray-400 font-normal">({items.length})</span></h3>
                   </div>
                   <div className="space-y-2">
-                    {items.map((item) => (
-                      <div key={item.product.id} className="flex items-center gap-3 p-3 bg-gray-50 rounded-xl">
+                    {normalizeCartItems(items).map((item) => {
+                      const variantLabel = getVariantLabel(item.product, item.variant_id)
+                      return (
+                      <div key={getCartItemKey(item.product.id, item.variant_id)} className="flex items-center gap-3 p-3 bg-gray-50 rounded-xl">
                         <div className="w-14 h-14 bg-gray-100 rounded-lg overflow-hidden flex-shrink-0">
                           {getProductImageUrl(item.product) ? (
                             <img
@@ -1197,13 +1293,15 @@ export function CheckoutPage() {
                         </div>
                         <div className="flex-1 min-w-0">
                           <p className="font-medium text-gray-900 truncate text-sm">{item.product.name}</p>
+                          {variantLabel && <p className="text-xs text-gray-500 truncate">{variantLabel}</p>}
                           <p className="text-xs text-gray-500">Qté : {item.quantity}</p>
                         </div>
                         <p className="font-bold text-gray-900 text-sm whitespace-nowrap">
-                          {formatPrice(getEffectivePrice(item.product) * item.quantity, 'XOF')}
+                          {formatPrice(getEffectivePrice(item.product, item.variant_id) * item.quantity, 'XOF')}
                         </p>
                       </div>
-                    ))}
+                      )
+                    })}
                   </div>
 
                   {/* Total */}
@@ -1226,10 +1324,23 @@ export function CheckoutPage() {
                     )}
                     <div className="flex justify-between font-bold text-base pt-1 border-t border-gray-100">
                       <span>Total</span>
-                      <span className="text-[#0f4c2b] text-lg">{formatPrice(getTotal() + (freeShipping ? 0 : getDeliveryFee()) - totalCouponDiscount, 'XOF')}</span>
+                      <span className="text-[#0f4c2b] text-lg">{formatPrice(displayedTotal, 'XOF')}</span>
                     </div>
                   </div>
                 </div>
+
+                {activePendingOrder && (
+                  <div className="p-4 bg-green-50 border border-green-200 rounded-xl text-sm text-green-900">
+                    <p className="font-semibold">
+                      Commande #{activePendingOrder.orderNumber || activePendingOrder.orderId} déjà enregistrée — en attente de paiement.
+                    </p>
+                    {activePendingOrder.totalAmount !== null && (
+                      <p className="mt-1">
+                        Montant serveur à régler : <span className="font-semibold">{formatPrice(activePendingOrder.totalAmount, 'XOF')}</span>
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 {/* Actions */}
                 <div className="flex justify-between gap-3">
@@ -1244,6 +1355,8 @@ export function CheckoutPage() {
                   >
                     {isLoading ? (
                       <><Loader2 className="h-5 w-5 mr-2 animate-spin" />Traitement...</>
+                    ) : activePendingOrder && paymentMethod === 'mobile_money' ? (
+                      'Relancer le paiement'
                     ) : (
                       'Confirmer la commande'
                     )}
@@ -1264,8 +1377,10 @@ export function CheckoutPage() {
 
                 {/* Items list */}
                 <div className="space-y-3 mb-6 max-h-60 overflow-y-auto">
-                  {items.map((item) => (
-                    <div key={item.product.id} className="flex items-center gap-3">
+                  {normalizeCartItems(items).map((item) => {
+                    const variantLabel = getVariantLabel(item.product, item.variant_id)
+                    return (
+                    <div key={getCartItemKey(item.product.id, item.variant_id)} className="flex items-center gap-3">
                       <div className="w-12 h-12 bg-gray-100 rounded-lg overflow-hidden flex-shrink-0">
                         {getProductImageUrl(item.product) ? (
                           <img
@@ -1281,13 +1396,15 @@ export function CheckoutPage() {
                       </div>
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-medium truncate">{item.product.name}</p>
+                        {variantLabel && <p className="text-xs text-gray-500 truncate">{variantLabel}</p>}
                         <p className="text-xs text-gray-500">x{item.quantity}</p>
                       </div>
                       <p className="text-sm font-medium">
-                        {formatPrice(getEffectivePrice(item.product) * item.quantity, 'XOF')}
+                        {formatPrice(getEffectivePrice(item.product, item.variant_id) * item.quantity, 'XOF')}
                       </p>
                     </div>
-                  ))}
+                    )
+                  })}
                 </div>
 
                 {/* Multi-Coupon */}
@@ -1372,7 +1489,7 @@ export function CheckoutPage() {
                   )}
                   <div className="flex justify-between text-lg font-bold pt-2 border-t">
                     <span>Total</span>
-                    <span className="text-[#0f4c2b]">{formatPrice(total, 'XOF')}</span>
+                    <span className="text-[#0f4c2b]">{formatPrice(displayedTotal, 'XOF')}</span>
                   </div>
                 </div>
               </CardContent>

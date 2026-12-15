@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Heart, ShoppingCart, Trash2, Package } from 'lucide-react'
 import { useFavoritesStore } from '@/store/favoritesStore'
 import { useCartStore } from '@/store/cartStore'
@@ -52,8 +52,14 @@ export function FavoritesPage() {
   const { favorites, removeFavorite, clearFavorites } = useFavoritesStore()
   const addItem = useCartStore((state) => state.addItem)
   const { showToast } = useToast()
+  const navigate = useNavigate()
 
   const handleAddToCart = (product: any) => {
+    if (Array.isArray(product?.variants) && product.variants.length > 0) {
+      showToast('Veuillez choisir une variante sur la fiche produit.', 'info')
+      navigate(`/products/${product.slug || product.id}`)
+      return
+    }
     addItem(product, 1)
     showToast(`${product.name} ajouté au panier !`, 'success')
   }

@@ -11,10 +11,11 @@ interface LoginPopupProps {
   isOpen: boolean
   onClose: () => void
   onSuccess?: () => void
+  onGuestContinue?: () => void
   message?: string
 }
 
-export function LoginPopup({ isOpen, onClose, onSuccess, message }: LoginPopupProps) {
+export function LoginPopup({ isOpen, onClose, onSuccess, message, onGuestContinue }: LoginPopupProps) {
   const [isRegister, setIsRegister] = useState(false)
   const [loginMethod, setLoginMethod] = useState<'email' | 'phone'>('phone')
   const [email, setEmail] = useState('')
@@ -243,10 +244,10 @@ export function LoginPopup({ isOpen, onClose, onSuccess, message }: LoginPopupPr
               <PhoneRegisterForm onSuccess={finishAuth} />
               <button
                 type="button"
-                onClick={onClose}
+                onClick={onGuestContinue || onClose}
                 className="w-full py-2 text-gray-500 hover:text-gray-700 text-sm font-medium"
               >
-                Continuer sans compte
+                {onGuestContinue ? 'Continuer sans compte via WhatsApp' : 'Continuer sans compte'}
               </button>
             </>
           ) : (
@@ -406,10 +407,10 @@ export function LoginPopup({ isOpen, onClose, onSuccess, message }: LoginPopupPr
 
               <button
                 type="button"
-                onClick={onClose}
+                onClick={onGuestContinue || onClose}
                 className="w-full py-2 text-gray-500 hover:text-gray-700 text-sm font-medium"
               >
-                Continuer sans compte
+                {onGuestContinue ? 'Continuer sans compte via WhatsApp' : 'Continuer sans compte'}
               </button>
             </form>
           )}
@@ -418,10 +419,10 @@ export function LoginPopup({ isOpen, onClose, onSuccess, message }: LoginPopupPr
           {loginMethod === 'phone' && !isRegister && (
             <button
               type="button"
-              onClick={onClose}
+              onClick={onGuestContinue || onClose}
               className="w-full py-2 text-gray-500 hover:text-gray-700 text-sm font-medium"
             >
-              Continuer sans compte
+              {onGuestContinue ? 'Continuer sans compte via WhatsApp' : 'Continuer sans compte'}
             </button>
           )}
         </div>

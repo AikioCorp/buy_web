@@ -75,13 +75,23 @@ export interface CreateOrderData {
   items: Array<{
     product_id: number;
     quantity: number;
+    variant_id?: number;
   }>;
   payment_method?: string;
-  delivery_fee?: number;
   notes?: string;
   coupon_code?: string;
+  order_source?: 'website' | 'mobile' | 'whatsapp' | 'admin';
   /** Si true, persiste l'adresse dans le carnet (dédupliquée côté backend). */
   save_address?: boolean;
+}
+
+export interface OrderRequestOptions {
+  idempotencyKey?: string;
+}
+
+function buildOrderRequestOptions(options?: OrderRequestOptions): RequestInit | undefined {
+  const key = options?.idempotencyKey?.trim();
+  return key ? { headers: { 'Idempotency-Key': key } } : undefined;
 }
 
 export interface OrdersListResponse {
@@ -153,7 +163,7 @@ export const ordersService = {
    * dans le carnet QUE si l'utilisateur l'a explicitement demandé
    * (save_address). La déduplication est garantie côté backend.
    */
-  async createOrder(data: CreateOrderData) {
+  async createOrder(data: CreateOrderData, options?: OrderRequestOptions) {
     let shippingAddressId = data.shipping_address_id;
 
     // Persister l'adresse uniquement si demandé (et pas déjà un id fourni).
@@ -178,13 +188,18 @@ export const ordersService = {
     }
 
     // La commande accepte soit l'id (carnet) soit l'adresse brute (snapshot).
-    const orderData: any = {
+    // Le serveur calcule seul la livraison et les totaux.
+    const orderData: Record<string, unknown> = {
       items: data.items,
       payment_method: data.payment_method || 'cash_on_delivery',
-      delivery_fee: data.delivery_fee ?? 1000,
-      notes: data.notes,
-      coupon_code: data.coupon_code,
+      order_source: data.order_source ?? 'website',
     };
+    if (data.notes) {
+      orderData.notes = data.notes;
+    }
+    if (data.coupon_code) {
+      orderData.coupon_code = data.coupon_code;
+    }
     if (shippingAddressId) {
       orderData.shipping_address_id = shippingAddressId;
     } else if (data.shipping_address) {
@@ -193,52 +208,86 @@ export const ordersService = {
       return { data: null, error: 'Adresse de livraison requise', status: 400 };
     }
 
-    return apiClient.post<Order>('/api/orders', orderData);
+    return apiClient.post<Order>('/api/orders', orderData, buildOrderRequestOptions(options));
   },
 
   /**
    * Créer une commande via WhatsApp (sans adresse de livraison obligatoire)
    * L'admin pourra mettre à jour les détails plus tard
    */
-  async createWhatsAppOrder(data: {
-    items: Array<{ product_id: number; quantity: number }>;
-    delivery_fee?: number;
-    notes?: string;
-  }) {
-    const orderData: any = {
+  async createWhatsAppOrder(
+    data: {
+      items: Array<{ product_id: number; quantity: number; variant_id?: number }>;
+      customer_name?: string;
+      customer_phone?: string;
+      delivery_fee?: number;
+      notes?: string;
+      order_source?: 'website' | 'mobile' | 'whatsapp' | 'admin';
+    },
+    options?: OrderRequestOptions,
+  ) {
+    const orderData: Record<string, unknown> = {
       items: data.items,
       payment_method: 'cash_on_delivery',
-      delivery_fee: data.delivery_fee || 1000,
       notes: data.notes || 'Commande passée via WhatsApp',
-      order_source: 'whatsapp',
+      order_source: data.order_source ?? 'website',
     };
+    if (data.delivery_fee !== undefined) {
+      orderData.delivery_fee = data.delivery_fee;
+    }
+    if (data.customer_name?.trim()) {
+      orderData.customer_name = data.customer_name.trim();
+    }
+    if (data.customer_phone?.trim()) {
+      orderData.customer_phone = data.customer_phone.trim();
+    }
 
-    return apiClient.post<Order>('/api/orders/whatsapp', orderData);
+    return apiClient.post<Order>('/api/orders/whatsapp', orderData, buildOrderRequestOptions(options));
   },
 
   /**
    * Créer une commande WhatsApp en tant qu'invité (pas besoin d'être connecté)
    */
-  async createGuestWhatsAppOrder(data: {
-    items: Array<{ product_id: number; quantity: number }>;
-    customer_name?: string;
-    customer_phone?: string;
-    delivery_fee?: number;
-    notes?: string;
-  }) {
+  async createGuestWhatsAppOrder(
+    data: {
+      items: Array<{ product_id: number; quantity: number; variant_id?: number }>;
+      customer_name: string;
+      customer_phone: string;
+      delivery_fee?: number;
+      notes?: string;
+      order_source?: 'website' | 'mobile' | 'whatsapp' | 'admin';
+    },
+    options?: OrderRequestOptions,
+  ) {
     try {
-      const res = await apiClient.post<any>('/api/orders/whatsapp-guest', {
+      const payload: Record<string, unknown> = {
         items: data.items,
-        customer_name: data.customer_name,
+        customer_name: data.customer_name.trim(),
         customer_phone: data.customer_phone,
-        delivery_fee: data.delivery_fee || 1000,
         notes: data.notes || 'Commande passée via WhatsApp (invité)',
-      });
+        order_source: data.order_source ?? 'website',
+      };
+      if (data.delivery_fee !== undefined) {
+        payload.delivery_fee = data.delivery_fee;
+      }
+
+      const res = await apiClient.post<any>(
+        '/api/orders/whatsapp-guest',
+        payload,
+        buildOrderRequestOptions(options),
+      );
 
       if (res.error) {
         return { data: null, error: res.error, status: res.status };
       }
-      return { data: res.data?.data || res.data, error: null, status: res.status };
+      if (res.data?.success === false) {
+        return { data: null, error: res.data?.message || 'Impossible de créer la demande', status: res.status };
+      }
+      return {
+        data: res.data?.data !== undefined ? res.data.data : res.data,
+        error: null,
+        status: res.status,
+      };
     } catch (error: any) {
       return { data: null, error: error.message || 'Erreur réseau', status: 500 };
     }
@@ -248,7 +297,7 @@ export const ordersService = {
    * Modifier les articles d'une commande (Admin uniquement)
    */
   async updateOrderItems(orderId: number, data: {
-    items: Array<{ product_id: number; quantity: number }>;
+    items: Array<{ product_id: number; quantity: number; variant_id?: number }>;
     delivery_fee?: number;
     customer_notes?: string;
     shipping_full_name?: string;

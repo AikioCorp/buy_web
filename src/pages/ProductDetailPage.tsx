@@ -2,13 +2,15 @@ import { useEffect, useState, useCallback, useMemo } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { productsService, Product } from '@/lib/api/productsService'
 import { SEO } from '@/components/SEO'
-import { useCartStore } from '@/store/cartStore'
+import { useCartStore, getEffectivePrice, getRegularPrice } from '@/store/cartStore'
 import { useFavoritesStore } from '@/store/favoritesStore'
 import { useAuthStore } from '@/store/authStore'
 import { apiClient } from '@/lib/api/apiClient'
 import { useToast } from '@/components/Toast'
 import { reviewsService } from '@/lib/api/reviewsService'
 import { LoginPopup } from '@/components/LoginPopup'
+import { useWhatsAppRequest, type GuestWhatsAppInput } from '@/lib/whatsappRequest'
+import { WhatsAppRequestResult } from '@/components/WhatsAppRequestResult'
 import { WhatsAppPhonePopup } from '@/components/WhatsAppPhonePopup'
 import { Button } from '@/components/Button'
 import { SmartBackButton } from '@/components/SmartBackButton'
@@ -41,6 +43,8 @@ export function ProductDetailPage() {
   const [quantity, setQuantity] = useState(1)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
+  const [selectedVariantId, setSelectedVariantId] = useState<number | undefined>()
+  useEffect(() => { setSelectedVariantId(undefined) }, [id])
   const [selectedImageIndex, setSelectedImageIndex] = useState(0)
   const [showLoginPopup, setShowLoginPopup] = useState(false)
   const [reviews, setReviews] = useState<Review[]>([])
@@ -255,26 +259,41 @@ export function ProductDetailPage() {
   }
   
   const getPrice = () => {
-    return hasPromo() ? getPromoPrice() : getBasePrice()
+    if (!product) return 0
+    return getEffectivePrice(product, selectedVariantId)
+  }
+
+  const getRegularDisplayPrice = () => {
+    if (!product) return getBasePrice()
+    return getRegularPrice(product, selectedVariantId)
   }
   
   const getDiscountPercent = () => {
-    if (!hasPromo()) return 0
-    return Math.round(((getBasePrice() - getPromoPrice()) / getBasePrice()) * 100)
+    const regular = getRegularDisplayPrice()
+    const current = getPrice()
+    if (!hasPromo() || regular <= 0 || current >= regular) return 0
+    return Math.round(((regular - current) / regular) * 100)
   }
 
+  const requireVariant = () => {
+    if ((product as any)?.variants?.length && !(product as any).variants.some((v: any) => v.id === selectedVariantId && v.stock > 0 && v.is_active !== false)) {
+      showToast('Choisissez une variante avant de continuer.', 'error')
+      return false
+    }
+    return true
+  }
   const handleAddToCart = () => {
-    if (product) {
-      addItem(product, quantity)
+    if (product && requireVariant()) {
+      addItem(product, quantity, selectedVariantId)
       analytics.addToCart(product.id, product.name, quantity, getPrice())
       showToast(`${product.name} ajouté au panier !`, 'success')
     }
   }
 
   const handleBuyNow = () => {
-    if (product) {
+    if (product && requireVariant()) {
       analytics.addToCart(product.id, product.name, quantity, getPrice())
-      addItem(product, quantity)
+      addItem(product, quantity, selectedVariantId)
       if (!user) {
         // Mémoriser le retour checkout (filet de sécurité si reload pendant l'OTP)
         setAuthReturnTo('/checkout')
@@ -294,83 +313,23 @@ export function ProductDetailPage() {
     window.location.href = '/checkout'
   }
 
-  const [whatsappLoading, setWhatsappLoading] = useState(false)
   const [showPhonePopup, setShowPhonePopup] = useState(false)
-
-  // Process WhatsApp order with optional phone for guests
-  const processWhatsAppOrder = async (phoneNumber?: string) => {
-    // For guests, phone number is required - don't proceed without it
-    if (!user && !phoneNumber) {
-      setShowPhonePopup(true)
-      return
-    }
-    
-    if (product && !whatsappLoading) {
-      setWhatsappLoading(true)
-      const productUrl = `${window.location.origin}/products/${product.slug || product.id}`
-      let orderRef = ''
-
-      // Always try to create order in DB
-      const orderDeliveryFee = getPrice() * quantity >= 50000 ? 0 : 1000
-      try {
-        const { ordersService } = await import('@/lib/api/ordersService')
-
-        if (user) {
-          // Authenticated user
-          const response = await ordersService.createWhatsAppOrder({
-            items: [{ product_id: product.id, quantity }],
-            delivery_fee: orderDeliveryFee,
-          })
-          if (response.data && !response.error) {
-            const orderData = (response.data as any).data || response.data
-            orderRef = `\n\n*Réf. commande:* #${orderData.order_number || orderData.id}`
-          }
-        } else {
-          // Guest user - use public endpoint with phone number
-          const response = await ordersService.createGuestWhatsAppOrder({
-            items: [{ product_id: product.id, quantity }],
-            delivery_fee: orderDeliveryFee,
-            customer_phone: phoneNumber,
-          })
-          if (response.data && !response.error) {
-            const orderData = (response.data as any).data || response.data
-            orderRef = `\n\n*Réf. commande:* #${orderData.order_number || orderData.id}`
-          }
-        }
-      } catch (err) {
-        console.error('WhatsApp order creation failed, continuing with redirect:', err)
-      }
-
-      const productTotal = getPrice() * quantity
-      const deliveryFee = productTotal >= 50000 ? 0 : 1000
-      const totalWithDelivery = productTotal + deliveryFee
-      const deliveryLabel = deliveryFee === 0 ? 'GRATUIT \u2728' : formatPrice(deliveryFee)
-      const phoneInfo = phoneNumber ? `\n*Mon numéro:* ${phoneNumber}` : ''
-      const message = `Bonjour BuyMore, je souhaite commander:\n\n*Produit:* ${product.name}\n*Quantité:* ${quantity}\n*Prix unitaire:* ${formatPrice(getPrice())}\n*Sous-total:* ${formatPrice(productTotal)}\n*Livraison:* ${deliveryLabel}\n*Total global:* ${formatPrice(totalWithDelivery)}\n\n*Lien du produit:* ${productUrl}${orderRef}${phoneInfo}\n\n*Lieu de livraison:* [Veuillez préciser votre adresse]\n\nMerci!`
-      const whatsappUrl = `https://wa.me/22370796969?text=${encodeURIComponent(message)}`
-
-      analytics.whatsAppOrder([product.id], totalWithDelivery)
-
-      window.open(whatsappUrl, '_blank')
-      setWhatsappLoading(false)
-      setShowPhonePopup(false)
-    }
+  const requestItems = useMemo(
+    () =>
+      product
+        ? [{ product_id: product.id, quantity, ...(selectedVariantId ? { variant_id: selectedVariantId } : {}) }]
+        : [],
+    [product, quantity, selectedVariantId],
+  )
+  const request = useWhatsAppRequest(requestItems, !!user)
+  const whatsappLoading = request.loading
+  const handleWhatsAppOrder = async () => {
+    if (!product || !requireVariant() || request.loading || request.submitted) return
+    if (!user) { setShowPhonePopup(true); return }
+    await request.submit()
   }
-
-  // Handle WhatsApp order button click
-  const handleWhatsAppOrder = () => {
-    if (user) {
-      // Authenticated user - proceed directly
-      processWhatsAppOrder()
-    } else {
-      // Guest user - show phone popup first
-      setShowPhonePopup(true)
-    }
-  }
-
-  // Handle phone submission from popup
-  const handlePhoneSubmit = (phone: string) => {
-    processWhatsAppOrder(phone)
+  const handlePhoneSubmit = async (contact: GuestWhatsAppInput) => {
+    if (await request.submit(contact)) setShowPhonePopup(false)
   }
 
   const handleShare = async () => {
@@ -697,10 +656,10 @@ export function ProductDetailPage() {
                 <span className={`text-3xl font-black ${hasPromo() ? 'text-red-500' : 'text-[#0f4c2b]'}`}>
                   {formatPrice(getPrice())}
                 </span>
-                {hasPromo() && (
+                {hasPromo() && getPrice() < getRegularDisplayPrice() && (
                   <>
                     <span className="text-lg text-gray-400 line-through">
-                      {formatPrice(getBasePrice())}
+                      {formatPrice(getRegularDisplayPrice())}
                     </span>
                     <span className="px-2 py-1 bg-red-100 text-red-600 text-sm font-bold rounded">
                       -{getDiscountPercent()}%
@@ -788,14 +747,18 @@ export function ProductDetailPage() {
                   {(product as any).variants.map((variant: any) => {
                     const optionValues = variant.option_values || {}
                     const variantName = Object.entries(optionValues).map(([key, value]) => `${key}: ${value}`).join(', ')
-                    const basePrice = parseFloat(product.base_price || '0')
                     const priceModifier = parseFloat(variant.price_modifier || '0')
-                    const finalPrice = basePrice + priceModifier
+                    const finalPrice = getEffectivePrice(product, variant.id)
+                    const isVariantAvailable = variant.stock > 0 && variant.is_active !== false
 
                     return (
-                      <div
+                      <button
+                        type="button"
+                        aria-pressed={selectedVariantId === variant.id}
+                        disabled={whatsappLoading || !isVariantAvailable}
+                        onClick={() => setSelectedVariantId(variant.id)}
                         key={variant.id}
-                        className="border-2 border-gray-200 rounded-xl p-3 hover:border-[#0f4c2b] transition-all cursor-pointer group"
+                        className={`border-2 rounded-xl p-3 text-left hover:border-[#0f4c2b] transition-all cursor-pointer group disabled:opacity-50 ${selectedVariantId === variant.id ? 'border-[#0f4c2b] bg-green-50' : 'border-gray-200'}`}
                       >
                         <div className="flex items-start gap-3">
                           {/* Variant Image */}
@@ -841,7 +804,7 @@ export function ProductDetailPage() {
                             </div>
                           </div>
                         </div>
-                      </div>
+                      </button>
                     )
                   })}
                 </div>
@@ -890,12 +853,13 @@ export function ProductDetailPage() {
                 <input
                   type="number"
                   min="1"
+                  max="100"
                   value={quantity}
-                  onChange={(e) => setQuantity(Math.max(1, parseInt(e.target.value) || 1))}
+                  onChange={(e) => setQuantity(Math.min(100, Math.max(1, parseInt(e.target.value, 10) || 1)))}
                   className="w-16 px-2 py-2 text-center border-0 focus:outline-none focus:ring-0 font-semibold"
                 />
                 <button
-                  onClick={() => setQuantity(q => q + 1)}
+                  onClick={() => setQuantity(q => Math.min(100, q + 1))}
                   className="px-4 py-2 bg-gray-100 hover:bg-gray-200 transition-colors font-bold"
                 >
                   +
@@ -927,12 +891,15 @@ export function ProductDetailPage() {
 
               <button
                 onClick={handleWhatsAppOrder}
-                disabled={(product.stock ?? 0) <= 0}
+                disabled={(product.stock ?? 0) <= 0 || whatsappLoading || request.submitted}
                 className="w-full flex items-center justify-center gap-2 bg-green-500 hover:bg-green-600 text-white py-3 rounded-xl font-semibold transition-all hover:shadow-lg disabled:opacity-50"
               >
                 <MessageCircle className="h-5 w-5" />
-                Commander sur WhatsApp
+                Demander via WhatsApp
               </button>
+              <p className="mt-2 text-sm text-gray-600">Demande à confirmer, stock non réservé.</p>
+              {request.error && !showPhonePopup && <p role="alert" className="mt-2 text-red-600">{request.error}</p>}
+              {request.receipt && <WhatsAppRequestResult receipt={request.receipt} />}
 
               <div className="flex gap-3">
                 <button
@@ -1276,15 +1243,17 @@ export function ProductDetailPage() {
         isOpen={showLoginPopup}
         onClose={() => setShowLoginPopup(false)}
         onSuccess={handleLoginSuccess}
+        onGuestContinue={() => { setShowLoginPopup(false); navigate('/cart') }}
         message="Connectez-vous pour finaliser votre commande"
       />
 
       {/* WhatsApp Phone Popup for guests */}
       <WhatsAppPhonePopup
         isOpen={showPhonePopup}
-        onClose={() => setShowPhonePopup(false)}
+        onClose={() => { if (!whatsappLoading) setShowPhonePopup(false) }}
         onSubmit={handlePhoneSubmit}
         isLoading={whatsappLoading}
+        requestError={request.error}
       />
     </div>
   )

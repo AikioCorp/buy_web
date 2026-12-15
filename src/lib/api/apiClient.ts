@@ -137,10 +137,6 @@ class ApiClient {
           // Logger les autres erreurs seulement en dev
           console.error('API Error:', response.status, errorMessage, data);
           console.error('Failed endpoint:', endpoint);
-          console.error('Request headers:', {
-            ...this.getHeaders(),
-            ...options.headers,
-          });
         }
 
         return {
@@ -203,8 +199,9 @@ class ApiClient {
   /**
    * Requête POST
    */
-  async post<T>(endpoint: string, body?: any): Promise<ApiResponse<T>> {
+  async post<T>(endpoint: string, body?: any, options: RequestInit = {}): Promise<ApiResponse<T>> {
     return this.request<T>(endpoint, {
+      ...options,
       method: 'POST',
       body: body ? JSON.stringify(body) : undefined,
     });

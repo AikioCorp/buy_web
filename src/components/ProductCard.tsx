@@ -69,6 +69,11 @@ export function ProductCard({ product, showDiscount = false, dark = false }: Pro
   const handleAddToCart = (e: React.MouseEvent) => {
     e.preventDefault()
     e.stopPropagation()
+    if (Array.isArray(product.variants) && product.variants.length > 0) {
+      showToast('Veuillez choisir une variante sur la fiche produit.', 'info')
+      navigateWithScroll(`/products/${product.slug || product.id}`)
+      return
+    }
     addItem(product, 1)
     showToast(`${product.name} ajouté au panier !`, 'success')
   }

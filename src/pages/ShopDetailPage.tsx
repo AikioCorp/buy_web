@@ -500,6 +500,11 @@ export function ShopDetailPage() {
                         onClick={(e) => {
                           e.preventDefault();
                           e.stopPropagation();
+                          if (Array.isArray((product as any).variants) && (product as any).variants.length > 0) {
+                            showToast('Veuillez choisir une variante sur la fiche produit.', 'info');
+                            navigate(`/products/${product.slug || product.id}`);
+                            return;
+                          }
                           addItem(product, 1);
                           showToast(`${product.name} ajouté au panier !`, 'success');
                         }}

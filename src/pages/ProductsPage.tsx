@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Search, Filter, Grid, List, ShoppingCart, Heart, X, SlidersHorizontal, Star, Package, ChevronDown, ChevronUp, Tag, DollarSign } from 'lucide-react'
 import { Product } from '../lib/api/productsService'
 import { categoriesService } from '../lib/api/categoriesService'
@@ -116,6 +116,7 @@ const getImageUrl = (product: Product): string | undefined => {
 }
 
 export function ProductsPage() {
+  const navigate = useNavigate()
   const [products, setProducts] = useState<Product[]>([])
   const [categories, setCategories] = useState<CategoryItem[]>([])
   const [loading, setLoading] = useState(true)
@@ -626,6 +627,11 @@ export function ProductsPage() {
                           onClick={(e) => {
                             e.preventDefault();
                             e.stopPropagation();
+                            if (Array.isArray((product as any).variants) && (product as any).variants.length > 0) {
+                              showToast('Veuillez choisir une variante sur la fiche produit.', 'info');
+                              navigate(`/products/${product.slug || product.id}`);
+                              return;
+                            }
                             const { addItem } = useCartStore.getState();
                             addItem(product, 1);
                             showToast(`${product.name} ajouté au panier !`, 'success');

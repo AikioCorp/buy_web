@@ -1,2 +1,11 @@
 // Réexporter le nouveau store basé sur Django REST API
-export { useCartStore, getEffectivePrice } from '../stores/cartStore'
+export {
+  useCartStore,
+  getEffectivePrice,
+  getRegularPrice,
+  getCartItemKey,
+  getVariantLabel,
+  findProductVariant,
+  normalizeVariantId,
+  normalizeCartItems,
+} from '../stores/cartStore'

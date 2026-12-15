@@ -4,41 +4,148 @@
 
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { Product } from '../lib/api';
+import type { Product, ProductVariant } from '../lib/api';
 
 export interface CartItem {
   product: Product;
   quantity: number;
+  variant_id?: number;
+}
+
+export function normalizeVariantId(variantId?: number | null): number | undefined {
+  if (typeof variantId === 'number' && Number.isSafeInteger(variantId) && variantId > 0) {
+    return variantId;
+  }
+  return undefined;
+}
+
+export function getCartItemKey(productId: number, variantId?: number | null): string {
+  return `${productId}:${normalizeVariantId(variantId) ?? 0}`;
+}
+
+export function findProductVariant(product: Product, variantId?: number | null): ProductVariant | undefined {
+  const normalizedId = normalizeVariantId(variantId);
+  if (!normalizedId || !Array.isArray(product?.variants)) return undefined;
+  return product.variants.find((variant) => variant.id === normalizedId);
+}
+
+export function getVariantLabel(product: Product, variantId?: number | null): string | null {
+  const normalizedId = normalizeVariantId(variantId);
+  if (!normalizedId) return null;
+  const variant = findProductVariant(product, normalizedId);
+  if (variant) {
+    if (variant.option_values && typeof variant.option_values === 'object') {
+      const formatted = Object.entries(variant.option_values)
+        .filter(([, value]) => value !== undefined && value !== null && String(value).trim() !== '')
+        .map(([key, value]) => `${key}: ${value}`)
+        .join(', ');
+      if (formatted) return formatted;
+    }
+    if (variant.sku) return variant.sku;
+  }
+  return `Variante #${normalizedId}`;
 }
 
 /**
- * Retourne le prix effectif d'un produit (promo si active, sinon base_price)
+ * Retourne le prix effectif d'un produit ou d'une variante
+ * (aligné sur le calcul serveur : prix fixe variante sinon promo active/base + price_modifier)
  */
-export function getEffectivePrice(product: Product): number {
+export function getEffectivePrice(product: Product, variantId?: number | null): number {
   const base = Number(product.base_price) || 0;
   const promo = Number((product as any).promo_price) || 0;
-  if (promo <= 0 || promo >= base) return base;
-  const now = new Date();
-  const start = (product as any).promo_start_date ? new Date((product as any).promo_start_date) : null;
-  const end = (product as any).promo_end_date ? new Date((product as any).promo_end_date) : null;
-  if (start && now < start) return base;
-  if (end && now > end) return base;
-  return promo;
+  let effective = base;
+
+  if (promo > 0 && promo < base) {
+    const now = Date.now();
+    const start = (product as any).promo_start_date ? Date.parse((product as any).promo_start_date) : Number.NaN;
+    const end = (product as any).promo_end_date ? Date.parse((product as any).promo_end_date) : Number.NaN;
+    const afterStart = Number.isNaN(start) || now >= start;
+    const beforeEnd = Number.isNaN(end) || now <= end;
+    if (afterStart && beforeEnd) {
+      effective = promo;
+    }
+  }
+
+  const variant = findProductVariant(product, variantId);
+  if (variant) {
+    const fixedPrice = (variant as any).price;
+    if (fixedPrice !== undefined && fixedPrice !== null && fixedPrice !== '' && Number.isFinite(Number(fixedPrice))) {
+      return Math.max(0, Math.round(Number(fixedPrice)));
+    }
+    const modifier = Number(variant.price_modifier || 0);
+    return Math.max(0, Math.round(effective + (Number.isFinite(modifier) ? modifier : 0)));
+  }
+
+  return effective;
+}
+
+/**
+ * Retourne le prix normal hors promotion pour l'affichage barré (incluant price_modifier de variante)
+ */
+export function getRegularPrice(product: Product, variantId?: number | null): number {
+  const base = Number(product.base_price) || 0;
+  const variant = findProductVariant(product, variantId);
+  if (variant) {
+    const fixedPrice = (variant as any).price;
+    if (fixedPrice !== undefined && fixedPrice !== null && fixedPrice !== '' && Number.isFinite(Number(fixedPrice))) {
+      return Math.max(0, Math.round(Number(fixedPrice)));
+    }
+    const modifier = Number(variant.price_modifier || 0);
+    return Math.max(0, Math.round(base + (Number.isFinite(modifier) ? modifier : 0)));
+  }
+  return base;
+}
+
+/**
+ * Normalise et déduplique les lignes du panier (compatibilité localStorage historique sans variant_id)
+ */
+export function normalizeCartItems(rawItems: unknown): CartItem[] {
+  if (!Array.isArray(rawItems)) return [];
+  const merged = new Map<string, CartItem>();
+
+  for (const raw of rawItems) {
+    if (!raw || typeof raw !== 'object') continue;
+    const item = raw as Partial<CartItem>;
+    const product = item.product;
+    const quantity = Number(item.quantity);
+    if (!product || !Number.isSafeInteger(product.id) || product.id <= 0) continue;
+    if (!Number.isSafeInteger(quantity) || quantity <= 0) continue;
+
+    const variantId = normalizeVariantId((item as any).variant_id);
+    const key = getCartItemKey(product.id, variantId);
+    const existing = merged.get(key);
+
+    if (existing) {
+      merged.set(key, {
+        ...existing,
+        product: product.variants?.length ? product : existing.product,
+        quantity: existing.quantity + quantity,
+      });
+    } else {
+      merged.set(key, {
+        product,
+        quantity,
+        ...(variantId ? { variant_id: variantId } : {}),
+      });
+    }
+  }
+
+  return Array.from(merged.values());
 }
 
 interface CartState {
   items: CartItem[];
-  
+
   // Actions
-  addItem: (product: Product, quantity?: number) => void;
-  removeItem: (productId: number) => void;
-  updateQuantity: (productId: number, quantity: number) => void;
+  addItem: (product: Product, quantity?: number, variantId?: number) => void;
+  removeItem: (productId: number, variantId?: number) => void;
+  updateQuantity: (productId: number, quantity: number, variantId?: number) => void;
   clearCart: () => void;
-  
+
   // Getters
   getItemCount: () => number;
   getTotal: () => number;
-  getItem: (productId: number) => CartItem | undefined;
+  getItem: (productId: number, variantId?: number) => CartItem | undefined;
 }
 
 export const useCartStore = create<CartState>()(
@@ -46,42 +153,59 @@ export const useCartStore = create<CartState>()(
     (set, get) => ({
       items: [],
 
-      addItem: (product: Product, quantity: number = 1) => {
-        const items = get().items;
-        const existingItem = items.find(item => item.product.id === product.id);
+      addItem: (product: Product, quantity: number = 1, variantId?: number) => {
+        if (!Number.isSafeInteger(quantity) || quantity <= 0) return;
+        const normalizedVariantId = normalizeVariantId(variantId);
+        const targetKey = getCartItemKey(product.id, normalizedVariantId);
+        const items = normalizeCartItems(get().items);
+        const existingItem = items.find((item) => getCartItemKey(item.product.id, item.variant_id) === targetKey);
 
         if (existingItem) {
           set({
-            items: items.map(item =>
-              item.product.id === product.id
-                ? { ...item, quantity: item.quantity + quantity }
-                : item
+            items: items.map((item) =>
+              getCartItemKey(item.product.id, item.variant_id) === targetKey
+                ? {
+                    ...item,
+                    product: product.variants?.length ? product : item.product,
+                    quantity: item.quantity + quantity,
+                  }
+                : item,
             ),
           });
         } else {
           set({
-            items: [...items, { product, quantity }],
+            items: [
+              ...items,
+              {
+                product,
+                quantity,
+                ...(normalizedVariantId ? { variant_id: normalizedVariantId } : {}),
+              },
+            ],
           });
         }
       },
 
-      removeItem: (productId: number) => {
+      removeItem: (productId: number, variantId?: number) => {
+        const targetKey = getCartItemKey(productId, variantId);
         set({
-          items: get().items.filter(item => item.product.id !== productId),
+          items: normalizeCartItems(get().items).filter(
+            (item) => getCartItemKey(item.product.id, item.variant_id) !== targetKey,
+          ),
         });
       },
 
-      updateQuantity: (productId: number, quantity: number) => {
+      updateQuantity: (productId: number, quantity: number, variantId?: number) => {
+        if (!Number.isSafeInteger(quantity)) return;
         if (quantity <= 0) {
-          get().removeItem(productId);
+          get().removeItem(productId, variantId);
           return;
         }
 
+        const targetKey = getCartItemKey(productId, variantId);
         set({
-          items: get().items.map(item =>
-            item.product.id === productId
-              ? { ...item, quantity }
-              : item
+          items: normalizeCartItems(get().items).map((item) =>
+            getCartItemKey(item.product.id, item.variant_id) === targetKey ? { ...item, quantity } : item,
           ),
         });
       },
@@ -96,17 +220,26 @@ export const useCartStore = create<CartState>()(
 
       getTotal: () => {
         return get().items.reduce((total, item) => {
-          const price = getEffectivePrice(item.product);
-          return total + (price * item.quantity);
+          const price = getEffectivePrice(item.product, item.variant_id);
+          return total + price * item.quantity;
         }, 0);
       },
 
-      getItem: (productId: number) => {
-        return get().items.find(item => item.product.id === productId);
+      getItem: (productId: number, variantId?: number) => {
+        const targetKey = getCartItemKey(productId, variantId);
+        return get().items.find((item) => getCartItemKey(item.product.id, item.variant_id) === targetKey);
       },
     }),
     {
       name: 'cart-storage',
-    }
-  )
+      merge: (persistedState, currentState) => {
+        const persisted = persistedState as Partial<CartState> | undefined;
+        return {
+          ...currentState,
+          ...persisted,
+          items: normalizeCartItems(persisted?.items ?? currentState.items),
+        };
+      },
+    },
+  ),
 );
