@@ -4,7 +4,7 @@ import {
   LayoutDashboard, Users, TrendingUp, Wallet,
   Shield, Briefcase, FolderTree, Package, ShoppingBag, UtensilsCrossed,
   LogOut, ChevronRight, Crown, ExternalLink, Globe, AlertCircle,
-  MessageSquare, Star, User, Store, Bell, FileText, LayoutGrid, Zap, Gift, Smartphone
+  MessageSquare, Star, User, Store, Bell, FileText, LayoutGrid, Zap, Gift, Smartphone, Mail
 } from 'lucide-react'
 import { useAuthStore } from '../../../stores/authStore'
 
@@ -185,6 +185,7 @@ const SuperAdminDashboardSidebar: React.FC<SuperAdminDashboardSidebarProps> = ({
           <SidebarLink to="/superadmin/messages" icon={<MessageSquare size={20} />} label="Messages" onClick={handleLinkClick} isCollapsed={!isOpen} />
           <SidebarLink to="/superadmin/notifications" icon={<Bell size={20} />} label="Notifications" onClick={handleLinkClick} isCollapsed={!isOpen} />
           <SidebarLink to="/superadmin/sms" icon={<Smartphone size={20} />} label="Marketing SMS" onClick={handleLinkClick} isCollapsed={!isOpen} />
+          <SidebarLink to="/superadmin/newsletter" icon={<Mail size={20} />} label="Newsletter" onClick={handleLinkClick} isCollapsed={!isOpen} />
         </div>
 
         {isOpen && (

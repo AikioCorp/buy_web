@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { useLocation } from 'react-router-dom'
 import { analytics } from '../lib/analytics/tracker'
+import { capturePostHogPageView } from '../lib/analytics/posthog'
 
 /**
  * Hook that automatically tracks page views on navigation changes.
@@ -11,7 +12,8 @@ export function usePageTracking() {
 
     useEffect(() => {
         analytics.pageView()
-    }, [location.pathname])
+        capturePostHogPageView(location.pathname + location.search)
+    }, [location.pathname, location.search])
 }
 
 /**

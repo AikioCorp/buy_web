@@ -5,6 +5,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { Product, ProductVariant } from '../lib/api';
+import { isProductAvailableForClient, isProductOutOfStock } from '../lib/api/productsService';
 
 export interface CartItem {
   product: Product;
@@ -155,7 +156,14 @@ export const useCartStore = create<CartState>()(
 
       addItem: (product: Product, quantity: number = 1, variantId?: number) => {
         if (!Number.isSafeInteger(quantity) || quantity <= 0) return;
+        if (!isProductAvailableForClient(product)) return;
         const normalizedVariantId = normalizeVariantId(variantId);
+        if (normalizedVariantId) {
+          const variant = findProductVariant(product, normalizedVariantId);
+          if (variant && (variant.is_active === false || Number(variant.stock ?? 0) <= 0)) return;
+        } else if (isProductOutOfStock(product)) {
+          return;
+        }
         const targetKey = getCartItemKey(product.id, normalizedVariantId);
         const items = normalizeCartItems(get().items);
         const existingItem = items.find((item) => getCartItemKey(item.product.id, item.variant_id) === targetKey);

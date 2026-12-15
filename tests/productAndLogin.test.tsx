@@ -40,12 +40,17 @@ vi.mock('@/hooks/useAnalytics', () => ({ useProductTracking: vi.fn() }))
 vi.mock('@/lib/analytics/tracker', () => ({
   default: { addToCart: vi.fn(), whatsAppOrder: vi.fn() },
 }))
-vi.mock('@/lib/api/productsService', () => ({
-  productsService: {
-    getProduct: (...args: unknown[]) => getProductMock(...args),
-    getProducts: (...args: unknown[]) => getProductsMock(...args),
-  },
-}))
+vi.mock('@/lib/api/productsService', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/api/productsService')>()
+  return {
+    ...actual,
+    productsService: {
+      ...actual.productsService,
+      getProduct: (...args: unknown[]) => getProductMock(...args),
+      getProducts: (...args: unknown[]) => getProductsMock(...args),
+    },
+  }
+})
 
 const productA = {
   id: 101,

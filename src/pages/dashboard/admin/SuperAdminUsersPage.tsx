@@ -24,7 +24,7 @@ const SuperAdminUsersPage: React.FC = () => {
     canSendNotifications,
     isSuperAdmin
   } = usePermissions()
-  const { setCache, getCache, isFresh } = useAdminCacheStore()
+  const { setCache, getCache, clearCache, isFresh } = useAdminCacheStore()
   const [users, setUsers] = useState<UserData[]>([])
   const [allUsers, setAllUsers] = useState<UserData[]>([]) // Cache de tous les utilisateurs
   const [loading, setLoading] = useState(true)
@@ -220,21 +220,54 @@ const SuperAdminUsersPage: React.FC = () => {
     setIsEditModalOpen(true)
   }
 
+  const applyUpdatedUser = (updatedUser: UserData) => {
+    setAllUsers(prev => prev.map(u => (u.id === updatedUser.id ? { ...u, ...updatedUser } : u)))
+    setUsers(prev => prev.map(u => (u.id === updatedUser.id ? { ...u, ...updatedUser } : u)))
+  }
+
+  const validateUpdatedUser = (
+    updatedUser: UserData | undefined,
+    expected: Partial<Pick<UserData, 'is_staff' | 'is_seller' | 'is_superuser' | 'is_active'>>
+  ): UserData => {
+    if (!updatedUser || !updatedUser.id) {
+      throw new Error('Réponse invalide du serveur : aucune donnée utilisateur retournée')
+    }
+    if (expected.is_staff !== undefined && updatedUser.is_staff !== expected.is_staff) {
+      throw new Error("La modification du statut administrateur n'a pas été enregistrée par le serveur")
+    }
+    if (expected.is_seller !== undefined && updatedUser.is_seller !== expected.is_seller) {
+      throw new Error("La modification du rôle vendeur n'a pas été enregistrée par le serveur")
+    }
+    if (expected.is_superuser !== undefined && updatedUser.is_superuser !== expected.is_superuser) {
+      throw new Error("La modification du rôle super admin n'a pas été enregistrée par le serveur")
+    }
+    if (expected.is_active !== undefined && updatedUser.is_active !== expected.is_active) {
+      throw new Error("La modification du statut actif n'a pas été enregistrée par le serveur")
+    }
+    return updatedUser
+  }
+
   const handleSaveUser = async () => {
     if (!editingUser) return
 
     try {
       setActionLoading(true)
-      console.log('Updating user:', editingUser.id, 'with data:', formData)
       const response = await usersService.updateUser(editingUser.id, formData)
-      console.log('Update response:', response)
+      const updatedUser = validateUpdatedUser(response.data, {
+        is_staff: formData.is_staff,
+        is_seller: formData.is_seller,
+        is_superuser: formData.is_superuser,
+        is_active: formData.is_active,
+      })
+      clearCache('users')
+      applyUpdatedUser(updatedUser)
       setIsEditModalOpen(false)
       setEditingUser(null)
-      await loadUsers()
+      await loadUsers(false)
       showToast('Utilisateur mis à jour avec succès!', 'success')
     } catch (err: any) {
       console.error('Update error:', err)
-      showToast(err.message || 'Erreur lors de la mise à jour de l\'utilisateur', 'error')
+      showToast(err.message || "Erreur lors de la mise à jour de l'utilisateur", 'error')
     } finally {
       setActionLoading(false)
     }
@@ -251,12 +284,15 @@ const SuperAdminUsersPage: React.FC = () => {
     try {
       setActionLoading(true)
       await usersService.deleteUser(userToDelete.id)
+      clearCache('users')
+      setAllUsers(prev => prev.filter(u => u.id !== userToDelete.id))
+      setUsers(prev => prev.filter(u => u.id !== userToDelete.id))
       setIsDeleteModalOpen(false)
       setUserToDelete(null)
-      loadUsers()
+      await loadUsers(false)
       showToast('Utilisateur supprimé avec succès', 'success')
     } catch (err: any) {
-      showToast(err.message || 'Erreur lors de la suppression de l\'utilisateur', 'error')
+      showToast(err.message || "Erreur lors de la suppression de l'utilisateur", 'error')
     } finally {
       setActionLoading(false)
     }
@@ -264,8 +300,12 @@ const SuperAdminUsersPage: React.FC = () => {
 
   const handleToggleActive = async (user: UserData) => {
     try {
-      await usersService.updateUser(user.id, { is_active: !user.is_active })
-      loadUsers()
+      const nextActive = !user.is_active
+      const response = await usersService.updateUser(user.id, { is_active: nextActive })
+      const updatedUser = validateUpdatedUser(response.data, { is_active: nextActive })
+      clearCache('users')
+      applyUpdatedUser(updatedUser)
+      await loadUsers(false)
       showToast('Statut modifié avec succès', 'success')
     } catch (err: any) {
       showToast(err.message || 'Erreur lors de la modification du statut', 'error')
@@ -274,8 +314,12 @@ const SuperAdminUsersPage: React.FC = () => {
 
   const handleToggleSeller = async (user: UserData) => {
     try {
-      await usersService.updateUser(user.id, { is_seller: !user.is_seller })
-      loadUsers()
+      const nextSeller = !user.is_seller
+      const response = await usersService.updateUser(user.id, { is_seller: nextSeller })
+      const updatedUser = validateUpdatedUser(response.data, { is_seller: nextSeller })
+      clearCache('users')
+      applyUpdatedUser(updatedUser)
+      await loadUsers(false)
       showToast('Rôle modifié avec succès', 'success')
     } catch (err: any) {
       showToast(err.message || 'Erreur lors de la modification du rôle', 'error')
@@ -284,8 +328,12 @@ const SuperAdminUsersPage: React.FC = () => {
 
   const handleToggleStaff = async (user: UserData) => {
     try {
-      await usersService.updateUser(user.id, { is_staff: !user.is_staff })
-      loadUsers()
+      const nextStaff = !user.is_staff
+      const response = await usersService.updateUser(user.id, { is_staff: nextStaff })
+      const updatedUser = validateUpdatedUser(response.data, { is_staff: nextStaff })
+      clearCache('users')
+      applyUpdatedUser(updatedUser)
+      await loadUsers(false)
       showToast('Statut admin modifié avec succès', 'success')
     } catch (err: any) {
       showToast(err.message || 'Erreur lors de la modification du statut admin', 'error')
@@ -389,9 +437,13 @@ const SuperAdminUsersPage: React.FC = () => {
 
     try {
       setActionLoading(true)
-      await usersService.createUser(createFormData)
+      const response = await usersService.createUser(createFormData)
+      if (!response.data || !response.data.id) {
+        throw new Error("Réponse invalide du serveur lors de la création de l'utilisateur")
+      }
+      clearCache('users')
       setIsCreateModalOpen(false)
-      loadUsers()
+      await loadUsers(false)
       showToast('Utilisateur créé avec succès', 'success')
     } catch (err: any) {
       showToast(err.message || 'Erreur lors de la création de l\'utilisateur', 'error')

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react'
-import { Search, Package, Edit2, Trash2, X, Eye, Store, Tag, Plus, Save, TrendingUp, AlertTriangle, CheckCircle, PackageCheck, PackageMinus } from 'lucide-react'
-import { productsService, Product, ProductMedia } from '../../../lib/api/productsService'
+import { Search, Package, Edit2, Trash2, X, Eye, EyeOff, Store, Tag, Plus, Save, TrendingUp, AlertTriangle, CheckCircle, PackageCheck, PackageMinus } from 'lucide-react'
+import { productsService, Product, ProductMedia, isProductOutOfStock, parseNonNegativeInt } from '../../../lib/api/productsService'
 import { categoriesService, Category } from '../../../lib/api/categoriesService'
 import { shopsService, Shop } from '../../../lib/api/shopsService'
 import ProductFormModal, { ProductFormData } from '../../../components/admin/ProductFormModal'
@@ -37,7 +37,7 @@ const SuperAdminProductsPage: React.FC = () => {
     isSuperAdmin
   } = usePermissions()
   // Cache store
-  const { setCache, getCache, isFresh } = useAdminCacheStore()
+  const { setCache, getCache, clearCache, isFresh } = useAdminCacheStore()
 
   const [products, setProducts] = useState<Product[]>([])
   const [categories, setCategories] = useState<Category[]>([])
@@ -53,6 +53,7 @@ const SuperAdminProductsPage: React.FC = () => {
   const [selectedCategory, setSelectedCategory] = useState<number | null>(null)
   const [selectedShop, setSelectedShop] = useState<number | null>(null)
   const [showPromoOnly, setShowPromoOnly] = useState(false)
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive' | 'out_of_stock'>('all')
   const [editingProduct, setEditingProduct] = useState<Product | null>(null)
   const [isEditModalOpen, setIsEditModalOpen] = useState(false)
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
@@ -60,8 +61,8 @@ const SuperAdminProductsPage: React.FC = () => {
   const [isViewModalOpen, setIsViewModalOpen] = useState(false)
   const [productToDelete, setProductToDelete] = useState<Product | null>(null)
   const [viewingProduct, setViewingProduct] = useState<Product | null>(null)
-  const [formData, setFormData] = useState<Partial<Product>>({})
   const [actionLoading, setActionLoading] = useState(false)
+  const [updatingProductId, setUpdatingProductId] = useState<number | null>(null)
   const [loadingMore, setLoadingMore] = useState(false)
   const [isStockModalOpen, setIsStockModalOpen] = useState(false)
   const [stockProduct, setStockProduct] = useState<Product | null>(null)
@@ -149,8 +150,14 @@ const SuperAdminProductsPage: React.FC = () => {
         search: debouncedSearch || undefined,
         category_id: selectedCategory || undefined,
         store_id: selectedShop || undefined,
-        is_on_promo: showPromoOnly || undefined
+        is_on_promo: showPromoOnly || undefined,
+        include_inactive: true,
       })
+
+      if ((response as any).error) {
+        if (!silent) setError((response as any).error)
+        return
+      }
 
       let newProducts: Product[] = []
       let newCount = 0
@@ -223,35 +230,7 @@ const SuperAdminProductsPage: React.FC = () => {
 
   const handleEditProduct = (product: Product) => {
     setEditingProduct(product)
-    setFormData({
-      name: product.name,
-      slug: product.slug,
-      description: product.description,
-      base_price: product.base_price
-    })
     setIsEditModalOpen(true)
-  }
-
-  const handleSaveProduct = async () => {
-    if (!editingProduct) return
-
-    try {
-      setActionLoading(true)
-      await productsService.updateProductAdmin(editingProduct.id, {
-        name: formData.name,
-        slug: formData.slug,
-        description: formData.description,
-        base_price: formData.base_price
-      })
-      setIsEditModalOpen(false)
-      setEditingProduct(null)
-      loadProducts()
-      showToast('Produit mis à jour avec succès', 'success')
-    } catch (err: any) {
-      showToast(err.message || 'Erreur lors de la mise à jour du produit', 'error')
-    } finally {
-      setActionLoading(false)
-    }
   }
 
   const handleDeleteClick = (product: Product) => {
@@ -264,11 +243,25 @@ const SuperAdminProductsPage: React.FC = () => {
 
     try {
       setActionLoading(true)
-      await productsService.deleteProductAdmin(productToDelete.id)
+      const result = await productsService.deleteProductAdmin(productToDelete.id)
+      const wasArchived = Boolean(result.data?.archived)
+
+      if (wasArchived) {
+        setProducts(prev => prev.map(p => (p.id === productToDelete.id ? { ...p, is_active: false } : p)))
+        showToast(
+          result.data?.message || 'Produit archivé (désactivé pour les clients car lié à des commandes existantes).',
+          'info'
+        )
+      } else {
+        setProducts(prev => prev.filter(p => p.id !== productToDelete.id))
+        setTotalCount(prev => Math.max(0, prev - 1))
+        showToast(result.data?.message || 'Produit supprimé avec succès', 'success')
+      }
+
       setIsDeleteModalOpen(false)
       setProductToDelete(null)
-      loadProducts()
-      showToast('Produit supprimé avec succès', 'success')
+      clearCache('products')
+      loadProducts(true)
     } catch (err: any) {
       showToast(err.message || 'Erreur lors de la suppression du produit', 'error')
     } finally {
@@ -280,22 +273,60 @@ const SuperAdminProductsPage: React.FC = () => {
     return new Intl.NumberFormat('fr-FR').format(Number(price)) + ' FCFA'
   }
 
-  // Gestion rapide du stock - Toggle "En stock"
+  // Disponibilité client (Disponible / Indisponible)
+  const handleToggleActive = async (product: Product) => {
+    const nextActive = product.is_active === false
+    try {
+      setUpdatingProductId(product.id)
+      await productsService.updateProductAdmin(product.id, { is_active: nextActive })
+      setProducts(prev => prev.map(p => (p.id === product.id ? { ...p, is_active: nextActive } : p)))
+      clearCache('products')
+      showToast(
+        nextActive
+          ? `"${product.name}" est maintenant disponible pour les clients`
+          : `"${product.name}" est maintenant indisponible pour les clients`,
+        'success'
+      )
+    } catch (err: any) {
+      showToast(err.message || 'Erreur lors du changement de disponibilité', 'error')
+    } finally {
+      setUpdatingProductId(null)
+    }
+  }
+
+  // Gestion rapide du stock - Toggle "En stock" / "Rupture (0)"
   const handleToggleInStock = async (product: Product) => {
     try {
-      const newStock = (product.stock ?? 0) > 0 ? 0 : 100
-      await productsService.updateProductAdmin(product.id, { stock: newStock })
-      loadProducts()
-      showToast(newStock > 0 ? 'Produit marqué en stock' : 'Produit marqué en rupture', 'success')
+      setUpdatingProductId(product.id)
+      const currentlyOut = isProductOutOfStock(product)
+      const newStock = currentlyOut ? 100 : 0
+      await productsService.updateProductAdmin(product.id, {
+        stock: newStock,
+        track_inventory: true,
+      })
+      setProducts(prev =>
+        prev.map(p =>
+          p.id === product.id
+            ? { ...p, stock: newStock, track_inventory: true, is_in_stock: newStock > 0 }
+            : p
+        )
+      )
+      clearCache('products')
+      showToast(
+        newStock > 0 ? 'Produit remis en stock (100)' : 'Produit mis en rupture de stock (0)',
+        'success'
+      )
     } catch (err: any) {
       showToast(err.message || 'Erreur lors de la mise à jour du stock', 'error')
+    } finally {
+      setUpdatingProductId(null)
     }
   }
 
   // Ouvrir le modal de gestion de stock
   const handleOpenStockModal = (product: Product) => {
     setStockProduct(product)
-    setStockValue(product.stock ?? 0)
+    setStockValue(parseNonNegativeInt(product.stock, 0))
     setIsStockModalOpen(true)
   }
 
@@ -304,11 +335,25 @@ const SuperAdminProductsPage: React.FC = () => {
     if (!stockProduct) return
     try {
       setActionLoading(true)
-      await productsService.updateProductAdmin(stockProduct.id, { stock: stockValue })
+      const safeStock = parseNonNegativeInt(stockValue, 0)
+      await productsService.updateProductAdmin(stockProduct.id, {
+        stock: safeStock,
+        track_inventory: true,
+      })
+      setProducts(prev =>
+        prev.map(p =>
+          p.id === stockProduct.id
+            ? { ...p, stock: safeStock, track_inventory: true, is_in_stock: safeStock > 0 }
+            : p
+        )
+      )
       setIsStockModalOpen(false)
       setStockProduct(null)
-      loadProducts()
-      showToast('Stock mis à jour avec succès', 'success')
+      clearCache('products')
+      showToast(
+        safeStock === 0 ? 'Produit mis en rupture de stock (0)' : `Stock mis à jour (${safeStock})`,
+        'success'
+      )
     } catch (err: any) {
       showToast(err.message || 'Erreur lors de la mise à jour du stock', 'error')
     } finally {
@@ -348,10 +393,12 @@ const SuperAdminProductsPage: React.FC = () => {
         stock: data.stock_quantity
       })
 
+      const safeStock = parseNonNegativeInt(data.stock_quantity, 0)
       // 1. Créer le produit
       const result = await productsService.createProductAdmin({
         name: data.name,
         slug: data.slug,
+        sku: data.sku || null,
         description: data.description,
         base_price: data.base_price,
         promo_price: data.promo_price || null,
@@ -360,8 +407,8 @@ const SuperAdminProductsPage: React.FC = () => {
         category_id: data.category_ids && data.category_ids.length > 0 ? data.category_ids[0] : undefined,
         category_ids: data.category_ids || [],
         store_id: data.store_id || undefined,
-        stock: data.stock_quantity || 0,
-        track_inventory: data.track_inventory,
+        stock: safeStock,
+        track_inventory: data.track_inventory || safeStock === 0,
         is_active: data.is_active,
         delivery_time: (data as any).delivery_time,
         warranty_duration: (data as any).warranty_duration,
@@ -373,18 +420,24 @@ const SuperAdminProductsPage: React.FC = () => {
       })
 
       // 2. Uploader les images si présentes
+      let imageUploadError: string | null = null
       if (result.data?.id && data.images && data.images.length > 0) {
         try {
           await productsService.uploadProductImagesAdmin(result.data.id, data.images)
         } catch (imgErr: any) {
           console.error('Erreur upload images:', imgErr)
-          // On continue même si l'upload échoue
+          imageUploadError = imgErr?.message || "Échec de l'upload des images"
         }
       }
 
       setIsCreateModalOpen(false)
+      clearCache('products')
       loadProducts()
-      showToast('Produit créé avec succès', 'success')
+      if (imageUploadError) {
+        showToast(`Produit créé, mais ${imageUploadError}`, 'error')
+      } else {
+        showToast('Produit créé avec succès', 'success')
+      }
     } catch (err: any) {
       showToast(err.message || 'Erreur lors de la création du produit', 'error')
     } finally {
@@ -397,11 +450,13 @@ const SuperAdminProductsPage: React.FC = () => {
 
     try {
       setActionLoading(true)
+      const safeStock = parseNonNegativeInt(data.stock_quantity, 0)
 
       // 1. Update product data
       await productsService.updateProductAdmin(editingProduct.id, {
         name: data.name,
         slug: data.slug,
+        sku: data.sku || null,
         description: data.description,
         base_price: data.base_price,
         promo_price: data.promo_price || null,
@@ -410,8 +465,8 @@ const SuperAdminProductsPage: React.FC = () => {
         category_id: data.category_ids && data.category_ids.length > 0 ? data.category_ids[0] : undefined,
         category_ids: data.category_ids || [],
         store_id: data.store_id || undefined,
-        stock: data.stock_quantity || 0,
-        track_inventory: data.track_inventory,
+        stock: safeStock,
+        track_inventory: data.track_inventory || safeStock === 0,
         is_active: data.is_active,
         delivery_time: (data as any).delivery_time,
         warranty_duration: (data as any).warranty_duration,
@@ -424,26 +479,41 @@ const SuperAdminProductsPage: React.FC = () => {
       })
 
       // 2. Upload new images if any
+      let imageUploadError: string | null = null
       if (data.images && data.images.length > 0) {
         try {
-          console.log(`Uploading ${data.images.length} new images for product ${editingProduct.id}`)
           await productsService.uploadProductImagesAdmin(editingProduct.id, data.images)
         } catch (imgErr: any) {
           console.error('Erreur upload images:', imgErr)
-          // Continue even if image upload fails
+          imageUploadError = imgErr?.message || "Échec de l'upload des images"
         }
       }
 
       setIsEditModalOpen(false)
       setEditingProduct(null)
+      clearCache('products')
       loadProducts()
-      showToast('Produit mis à jour avec succès', 'success')
+      if (imageUploadError) {
+        showToast(`Produit mis à jour, mais ${imageUploadError}`, 'error')
+      } else {
+        showToast('Produit mis à jour avec succès', 'success')
+      }
     } catch (err: any) {
       showToast(err.message || 'Erreur lors de la mise à jour du produit', 'error')
     } finally {
       setActionLoading(false)
     }
   }
+
+  // Filtered products by availability / stock status
+  const displayedProducts = useMemo(() => {
+    return (products || []).filter((p) => {
+      if (statusFilter === 'active') return p.is_active !== false
+      if (statusFilter === 'inactive') return p.is_active === false
+      if (statusFilter === 'out_of_stock') return isProductOutOfStock(p)
+      return true
+    })
+  }, [products, statusFilter])
 
   // Stats calculations
   const activeProducts = useMemo(() => products.filter(p => p.is_active !== false).length, [products])
@@ -564,6 +634,17 @@ const SuperAdminProductsPage: React.FC = () => {
                 ))}
               </select>
 
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value as any)}
+                className="px-4 py-2.5 bg-gray-50 border-0 rounded-lg focus:ring-2 focus:ring-green-500 text-sm"
+              >
+                <option value="all">Tous statuts</option>
+                <option value="active">Disponibles</option>
+                <option value="inactive">Indisponibles</option>
+                <option value="out_of_stock">Rupture de stock</option>
+              </select>
+
               <button
                 onClick={() => {
                   setShowPromoOnly(!showPromoOnly)
@@ -615,11 +696,13 @@ const SuperAdminProductsPage: React.FC = () => {
           <div className="p-4">
             {/* Products Grid - Modern Card Layout */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-              {(products || []).map((product) => {
+              {displayedProducts.map((product) => {
                 const imageUrl = getProductImageUrl(product.media, product.images)
                 const isActive = product.is_active !== false
-                const stockLevel = product.stock ?? 0
-                const stockStatus = stockLevel === 0 ? 'out' : stockLevel <= 5 ? 'low' : 'ok'
+                const isOut = isProductOutOfStock(product)
+                const stockLevel = Number(product.stock ?? 0)
+                const stockStatus = isOut ? 'out' : stockLevel <= 5 ? 'low' : 'ok'
+                const isBusy = updatingProductId === product.id
 
                 return (
                   <div
@@ -738,36 +821,55 @@ const SuperAdminProductsPage: React.FC = () => {
                         )
                       })()}
 
-                      {/* Stock Management Buttons */}
-                      <div className="flex gap-2 pt-2 border-t border-gray-100">
+                      {/* Availability & Stock Management Buttons */}
+                      <div className="space-y-1.5 pt-2 border-t border-gray-100">
                         <button
-                          onClick={() => handleToggleInStock(product)}
-                          className={`flex-1 flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium transition-colors ${stockLevel > 0
-                            ? 'bg-green-100 text-green-700 hover:bg-green-200'
-                            : 'bg-red-100 text-red-700 hover:bg-red-200'
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleToggleActive(product)}
+                          className={`w-full flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-medium transition-colors disabled:opacity-50 ${isActive
+                            ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                            : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
                             }`}
-                          title={stockLevel > 0 ? 'Marquer en rupture' : 'Marquer en stock'}
+                          title={isActive ? 'Rendre indisponible pour les clients' : 'Rendre disponible pour les clients'}
                         >
-                          {stockLevel > 0 ? (
-                            <>
-                              <PackageCheck size={14} />
-                              En stock
-                            </>
-                          ) : (
-                            <>
-                              <PackageMinus size={14} />
-                              Rupture
-                            </>
-                          )}
+                          {isActive ? <Eye size={14} /> : <EyeOff size={14} />}
+                          {isActive ? 'Disponible client' : 'Indisponible client'}
                         </button>
-                        <button
-                          onClick={() => handleOpenStockModal(product)}
-                          className="flex-1 flex items-center justify-center gap-1 px-2 py-1.5 bg-blue-100 text-blue-700 rounded-lg text-xs font-medium hover:bg-blue-200 transition-colors"
-                          title="Gérer le stock"
-                        >
-                          <Package size={14} />
-                          Gérer stock
-                        </button>
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleToggleInStock(product)}
+                            className={`flex-1 flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium transition-colors disabled:opacity-50 ${!isOut
+                              ? 'bg-green-100 text-green-700 hover:bg-green-200'
+                              : 'bg-red-100 text-red-700 hover:bg-red-200'
+                              }`}
+                            title={!isOut ? 'Mettre en rupture de stock (0)' : 'Remettre en stock (100)'}
+                          >
+                            {!isOut ? (
+                              <>
+                                <PackageMinus size={14} />
+                                Rupture (0)
+                              </>
+                            ) : (
+                              <>
+                                <PackageCheck size={14} />
+                                Remettre stock
+                              </>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleOpenStockModal(product)}
+                            className="flex-1 flex items-center justify-center gap-1 px-2 py-1.5 bg-blue-100 text-blue-700 rounded-lg text-xs font-medium hover:bg-blue-200 transition-colors disabled:opacity-50"
+                            title="Définir une quantité précise"
+                          >
+                            <Package size={14} />
+                            Stock ({stockLevel})
+                          </button>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -831,8 +933,10 @@ const SuperAdminProductsPage: React.FC = () => {
         const allImages = (viewingProduct.media || viewingProduct.images || [])
           .map(img => getFullImageUrl(img.image_url || img.file)).filter(Boolean) as string[]
         const mainImage = getProductImageUrl(viewingProduct.media, viewingProduct.images)
-        const stockStatus = (viewingProduct as any).track_inventory === false ? 'illimité' : `${viewingProduct.stock ?? 0} unités`
-        const isInStock = (viewingProduct as any).track_inventory === false || (viewingProduct.stock ?? 0) > 0
+        const isInStock = !isProductOutOfStock(viewingProduct)
+        const stockStatus = isInStock
+          ? ((viewingProduct as any).track_inventory === false && (viewingProduct.stock ?? 0) >= 999999 ? 'illimité' : `${viewingProduct.stock ?? 0} unités`)
+          : '0 unité (Rupture)'
 
         return (
           <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
@@ -970,92 +1074,6 @@ const SuperAdminProductsPage: React.FC = () => {
         )
       })()}
 
-      {/* Edit Product Modal */}
-      {isEditModalOpen && editingProduct && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-lg shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
-            <div className="p-6 border-b border-gray-200 flex items-center justify-between">
-              <h2 className="text-xl font-bold text-gray-900">Modifier le produit</h2>
-              <button
-                onClick={() => setIsEditModalOpen(false)}
-                className="text-gray-400 hover:text-gray-600"
-              >
-                <X size={24} />
-              </button>
-            </div>
-
-            <div className="p-6 space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Nom</label>
-                <input
-                  type="text"
-                  value={formData.name || ''}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Slug</label>
-                <input
-                  type="text"
-                  value={formData.slug || ''}
-                  onChange={(e) => setFormData({ ...formData, slug: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Prix (FCFA)</label>
-                <input
-                  type="number"
-                  value={formData.base_price || ''}
-                  onChange={(e) => setFormData({ ...formData, base_price: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Description</label>
-                <textarea
-                  value={formData.description || ''}
-                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                  rows={4}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500"
-                />
-              </div>
-            </div>
-
-            <div className="p-6 border-t border-gray-200 flex items-center justify-end gap-3">
-              <button
-                onClick={() => setIsEditModalOpen(false)}
-                className="px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50"
-                disabled={actionLoading}
-              >
-                Annuler
-              </button>
-              <button
-                onClick={handleSaveProduct}
-                disabled={actionLoading}
-                className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50"
-              >
-                {actionLoading ? (
-                  <>
-                    <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
-                    Enregistrement...
-                  </>
-                ) : (
-                  <>
-                    <Save size={16} />
-                    Enregistrer
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Delete Confirmation Modal */}
       {isDeleteModalOpen && productToDelete && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
@@ -1126,6 +1144,7 @@ const SuperAdminProductsPage: React.FC = () => {
           initialData={{
             name: editingProduct.name,
             slug: editingProduct.slug,
+            sku: (editingProduct as any).sku || '',
             description: editingProduct.description || '',
             base_price: editingProduct.base_price,
             promo_price: (editingProduct as any).promo_price || '',

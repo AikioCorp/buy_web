@@ -2,6 +2,9 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Search, ShoppingCart, Heart } from 'lucide-react'
 import { useCartStore } from '../store/cartStore'
+import { IS_CHRISTMAS_THEME } from '../config/seasonalTheme'
+import { BuyMoreLogo } from './BuyMoreLogo'
+import { ChristmasSnow } from './ChristmasSnow'
 
 export function SimpleNavbar() {
   const [searchQuery, setSearchQuery] = useState('')
@@ -17,11 +20,12 @@ export function SimpleNavbar() {
 
   return (
     <nav className="sticky top-0 z-50 bg-[#0f4c2b] shadow-lg">
-      <div className="container mx-auto px-4 py-3">
+      <ChristmasSnow />
+      <div className="container mx-auto px-4 py-3 relative z-10">
         <div className="flex items-center gap-4">
           {/* Logo */}
           <Link to="/" className="flex-shrink-0">
-            <img src="/logo.svg" alt="Buy More" className="h-10 w-auto" />
+            <BuyMoreLogo className="h-10 w-auto" />
           </Link>
 
           {/* Barre de recherche */}
@@ -89,6 +93,7 @@ export function SimpleNavbar() {
           </div>
         </div>
       </div>
+      {IS_CHRISTMAS_THEME && <div className="christmas-accent-bar w-full relative z-10" />}
     </nav>
   )
 }

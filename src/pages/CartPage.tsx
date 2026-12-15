@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useCartStore, getEffectivePrice, getRegularPrice, getCartItemKey, getVariantLabel, normalizeCartItems } from '@/store/cartStore'
+import { isProductAvailableForClient, isProductOutOfStock } from '@/lib/api/productsService'
 import { useAuthStore } from '@/store/authStore'
 import { formatPrice } from '@/lib/utils'
 import { Button } from '@/components/Button'
@@ -76,6 +77,13 @@ export function CartPage() {
 
   const [showPhonePopup, setShowPhonePopup] = useState(false)
   const normalizedItems = useMemo(() => normalizeCartItems(items), [items])
+  const hasUnavailableItems = useMemo(
+    () =>
+      normalizedItems.some(
+        (item) => !isProductAvailableForClient(item.product) || isProductOutOfStock(item.product)
+      ),
+    [normalizedItems],
+  )
   const requestItems = useMemo(
     () =>
       normalizedItems.map((item) => ({
@@ -120,6 +128,8 @@ export function CartPage() {
               const unitPrice = getEffectivePrice(item.product, item.variant_id)
               const regularPrice = getRegularPrice(item.product, item.variant_id)
               const variantLabel = getVariantLabel(item.product, item.variant_id)
+              const itemUnavailable = !isProductAvailableForClient(item.product)
+              const itemOutOfStock = isProductOutOfStock(item.product)
               return (
               <Card key={getCartItemKey(item.product.id, item.variant_id)}>
                 <CardContent className="p-4">
@@ -137,6 +147,11 @@ export function CartPage() {
                     <div className="flex-1">
                       <h3 className="font-semibold">{item.product.name}</h3>
                       <p className="text-sm text-gray-600">{variantLabel ? `${variantLabel} · ` : ''}{item.product.store?.name || 'Boutique'}</p>
+                      {(itemUnavailable || itemOutOfStock) && (
+                        <span className="inline-block mt-1 px-2 py-0.5 rounded bg-red-100 text-red-700 text-xs font-semibold">
+                          {itemUnavailable ? 'Produit indisponible — veuillez le retirer' : 'Rupture de stock — veuillez le retirer'}
+                        </span>
+                      )}
                       <p className="text-lg font-bold text-primary mt-1">
                         {formatPrice(unitPrice, 'XOF')}
                         {unitPrice < regularPrice && (
@@ -196,16 +211,21 @@ export function CartPage() {
                   </div>
                 </div>
 
+                {hasUnavailableItems && (
+                  <p role="alert" className="mb-3 text-sm text-red-600 font-medium">
+                    Retirez les articles indisponibles ou en rupture de stock avant de commander.
+                  </p>
+                )}
                 <p className="mb-3 text-sm text-gray-600">Demande WhatsApp à confirmer, stock non réservé. Montants définitifs après vérification du serveur.</p>
                 {request.error && !showPhonePopup && <p role="alert" className="mb-3 text-red-600">{request.error}</p>}
                 {request.receipt && <WhatsAppRequestResult receipt={request.receipt} />}
-                <Button disabled={whatsappLoading} onClick={handleCheckout} className="w-full" size="lg">
+                <Button disabled={whatsappLoading || hasUnavailableItems} onClick={handleCheckout} className="w-full" size="lg">
                   Passer la commande
                 </Button>
 
                 <button
                   onClick={handleWhatsAppOrder}
-                  disabled={whatsappLoading || request.submitted}
+                  disabled={whatsappLoading || request.submitted || hasUnavailableItems}
                   className="w-full flex items-center justify-center gap-2 bg-green-500 hover:bg-green-600 text-white py-3 rounded-lg font-semibold transition-all mt-2 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {whatsappLoading ? (

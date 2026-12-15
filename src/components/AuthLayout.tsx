@@ -1,6 +1,7 @@
 import { Outlet, Link } from 'react-router-dom'
 import { SimpleNavbar } from './SimpleNavbar'
 import { Facebook, Instagram, MapPin, Mail, Phone, Heart, MessageCircle } from 'lucide-react'
+import { IS_CHRISTMAS_THEME } from '../config/seasonalTheme'
 
 // TikTok icon component
 const TikTokIcon = ({ className }: { className?: string }) => (
@@ -20,6 +21,7 @@ export function AuthLayout() {
 
       {/* Footer */}
       <footer className="bg-[#1a4d2e] text-white mt-12">
+        {IS_CHRISTMAS_THEME && <div className="christmas-accent-bar w-full" />}
         <div className="container mx-auto px-4 py-12">
           <div className="grid grid-cols-1 md:grid-cols-4 gap-8">
             {/* À propos */}
@@ -150,6 +152,11 @@ export function AuthLayout() {
 
           {/* Copyright */}
           <div className="border-t border-[#2d5f3f] mt-8 pt-8 text-center text-sm text-gray-300">
+            {IS_CHRISTMAS_THEME && (
+              <p className="mb-2 font-medium text-[#f4d35e]">
+                ✨ Joyeuses fêtes de fin d'année avec Buy More !
+              </p>
+            )}
             <p className="mb-2">© 2026 Buy More. Tous droits réservés.</p>
             <p className="flex items-center justify-center gap-1">
               Site créé avec <Heart className="w-4 h-4 text-red-500 fill-red-500" /> par{' '}

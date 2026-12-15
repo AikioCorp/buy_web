@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback, useMemo } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
-import { productsService, Product } from '@/lib/api/productsService'
+import { productsService, Product, isProductAvailableForClient, isProductOutOfStock } from '@/lib/api/productsService'
 import { SEO } from '@/components/SEO'
 import { useCartStore, getEffectivePrice, getRegularPrice } from '@/store/cartStore'
 import { useFavoritesStore } from '@/store/favoritesStore'
@@ -136,6 +136,7 @@ export function ProductDetailPage() {
         if (!silent) loadSimilarProducts(response.data)
       } else if (response.error || response.status === 404) {
         console.warn('Product not found:', id)
+        productCache.delete(cacheKey)
         setProduct(null)
       }
     } catch (error) {
@@ -164,7 +165,7 @@ export function ProductDetailPage() {
           : []
         const personalizedProducts = personalizedResults
           .map((item: any) => item?.product || item)
-          .filter((item: Product) => item && item.id !== currentProduct.id)
+          .filter((item: Product) => item && item.id !== currentProduct.id && isProductAvailableForClient(item))
           .slice(0, 4)
 
         if (personalizedProducts.length > 0) {
@@ -181,8 +182,10 @@ export function ProductDetailPage() {
           light: true,
         })
         if (response.data?.results) {
-          // Filter out the current product
-          const filtered = response.data.results.filter((p: Product) => p.id !== currentProduct.id)
+          // Filter out the current product and inactive products
+          const filtered = response.data.results.filter(
+            (p: Product) => p.id !== currentProduct.id && isProductAvailableForClient(p)
+          )
           setSimilarProducts(filtered.slice(0, 4))
         }
       }
@@ -275,6 +278,22 @@ export function ProductDetailPage() {
     return Math.round(((regular - current) / regular) * 100)
   }
 
+  const productAvailable = isProductAvailableForClient(product)
+  const productOutOfStock = isProductOutOfStock(product)
+  const canOrder = productAvailable && !productOutOfStock
+
+  const requireOrderable = () => {
+    if (!productAvailable) {
+      showToast('Ce produit est actuellement indisponible.', 'error')
+      return false
+    }
+    if (productOutOfStock) {
+      showToast('Ce produit est en rupture de stock.', 'error')
+      return false
+    }
+    return true
+  }
+
   const requireVariant = () => {
     if ((product as any)?.variants?.length && !(product as any).variants.some((v: any) => v.id === selectedVariantId && v.stock > 0 && v.is_active !== false)) {
       showToast('Choisissez une variante avant de continuer.', 'error')
@@ -283,7 +302,7 @@ export function ProductDetailPage() {
     return true
   }
   const handleAddToCart = () => {
-    if (product && requireVariant()) {
+    if (product && requireOrderable() && requireVariant()) {
       addItem(product, quantity, selectedVariantId)
       analytics.addToCart(product.id, product.name, quantity, getPrice())
       showToast(`${product.name} ajouté au panier !`, 'success')
@@ -291,7 +310,7 @@ export function ProductDetailPage() {
   }
 
   const handleBuyNow = () => {
-    if (product && requireVariant()) {
+    if (product && requireOrderable() && requireVariant()) {
       analytics.addToCart(product.id, product.name, quantity, getPrice())
       addItem(product, quantity, selectedVariantId)
       if (!user) {
@@ -324,7 +343,7 @@ export function ProductDetailPage() {
   const request = useWhatsAppRequest(requestItems, !!user)
   const whatsappLoading = request.loading
   const handleWhatsAppOrder = async () => {
-    if (!product || !requireVariant() || request.loading || request.submitted) return
+    if (!product || !requireOrderable() || !requireVariant() || request.loading || request.submitted) return
     if (!user) { setShowPhonePopup(true); return }
     await request.submit()
   }
@@ -453,8 +472,8 @@ export function ProductDetailPage() {
       <div className="min-h-screen bg-gray-50 flex items-center justify-center">
         <div className="text-center">
           <Package className="h-24 w-24 text-gray-300 mx-auto mb-4" />
-          <h2 className="text-2xl font-bold text-gray-700 mb-2">Produit introuvable</h2>
-          <p className="text-gray-500 mb-6">Ce produit n'existe pas ou a été supprimé.</p>
+          <h2 className="text-2xl font-bold text-gray-700 mb-2">Produit introuvable ou indisponible</h2>
+          <p className="text-gray-500 mb-6">Ce produit n'existe pas, a été désactivé ou n'est plus disponible.</p>
           <Link to="/products" className="text-[#0f4c2b] hover:underline font-medium">
             ← Retour aux produits
           </Link>
@@ -489,7 +508,7 @@ export function ProductDetailPage() {
           name: product.name,
           price: parseFloat(product.base_price),
           currency: 'XOF',
-          availability: (product.stock ?? 0) > 0 || product.track_inventory === false ? 'in_stock' : 'out_of_stock',
+          availability: canOrder ? 'in_stock' : 'out_of_stock',
           category: product.category?.name,
           brand: product.store?.name || product.shop?.name,
           rating: product.average_rating,
@@ -560,12 +579,22 @@ export function ProductDetailPage() {
 
                 {/* Badges - Enhanced */}
                 <div className="absolute top-6 left-6 flex flex-col gap-3 z-10">
-                  {hasPromo() && (
+                  {!productAvailable && (
+                    <span className="px-4 py-2 bg-gray-800/90 text-white text-sm font-bold rounded-full shadow-lg backdrop-blur-sm">
+                      Indisponible
+                    </span>
+                  )}
+                  {productAvailable && productOutOfStock && (
+                    <span className="px-4 py-2 bg-red-600 text-white text-sm font-bold rounded-full shadow-lg backdrop-blur-sm">
+                      Rupture de stock
+                    </span>
+                  )}
+                  {hasPromo() && canOrder && (
                     <span className="px-4 py-2 bg-gradient-to-r from-red-500 to-red-600 text-white text-sm font-bold rounded-full shadow-lg backdrop-blur-sm animate-pulse">
                       -{getDiscountPercent()}% OFF
                     </span>
                   )}
-                  {(product.stock ?? 0) > 0 && (
+                  {canOrder && (
                     <span className="px-4 py-2 bg-gradient-to-r from-green-500 to-green-600 text-white text-sm font-bold rounded-full shadow-lg backdrop-blur-sm flex items-center gap-2">
                       <span className="w-2 h-2 bg-white rounded-full animate-pulse"></span>
                       En stock
@@ -832,21 +861,36 @@ export function ProductDetailPage() {
               </div>
             )}
 
-            {/* Stock info */}
-            <div className="flex items-center gap-2">
-              <div className={`w-3 h-3 rounded-full ${(product.stock ?? 0) > 0 ? 'bg-green-500 animate-pulse' : 'bg-red-500'}`}></div>
-              <span className="text-sm text-gray-600">
-                {(product.stock ?? 0) > 0 ? 'En stock' : 'Rupture de stock'}
-              </span>
-            </div>
+            {/* Unavailable / Out-of-stock notice */}
+            {!productAvailable ? (
+              <div className="p-4 bg-gray-100 border border-gray-300 rounded-xl text-gray-800">
+                <p className="font-semibold text-sm">Produit actuellement indisponible</p>
+                <p className="text-xs text-gray-600 mt-0.5">
+                  Ce produit a été temporairement retiré de la vente par le vendeur et ne peut pas être commandé.
+                </p>
+              </div>
+            ) : productOutOfStock ? (
+              <div className="p-4 bg-red-50 border border-red-200 rounded-xl text-red-800">
+                <p className="font-semibold text-sm">Rupture de stock</p>
+                <p className="text-xs text-red-600 mt-0.5">
+                  Ce produit n'est plus disponible en stock pour le moment.
+                </p>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2">
+                <div className="w-3 h-3 rounded-full bg-green-500 animate-pulse"></div>
+                <span className="text-sm text-gray-600">En stock</span>
+              </div>
+            )}
 
             {/* Quantity selector */}
             <div className="flex items-center gap-4">
               <label className="font-medium text-gray-700 text-sm">Quantité :</label>
               <div className="flex items-center border border-gray-300 rounded-lg overflow-hidden">
                 <button
+                  disabled={!canOrder}
                   onClick={() => setQuantity(q => Math.max(1, q - 1))}
-                  className="px-4 py-2 bg-gray-100 hover:bg-gray-200 transition-colors font-bold"
+                  className="px-4 py-2 bg-gray-100 hover:bg-gray-200 transition-colors font-bold disabled:opacity-50"
                 >
                   -
                 </button>
@@ -854,13 +898,15 @@ export function ProductDetailPage() {
                   type="number"
                   min="1"
                   max="100"
+                  disabled={!canOrder}
                   value={quantity}
                   onChange={(e) => setQuantity(Math.min(100, Math.max(1, parseInt(e.target.value, 10) || 1)))}
-                  className="w-16 px-2 py-2 text-center border-0 focus:outline-none focus:ring-0 font-semibold"
+                  className="w-16 px-2 py-2 text-center border-0 focus:outline-none focus:ring-0 font-semibold disabled:opacity-50"
                 />
                 <button
+                  disabled={!canOrder}
                   onClick={() => setQuantity(q => Math.min(100, q + 1))}
-                  className="px-4 py-2 bg-gray-100 hover:bg-gray-200 transition-colors font-bold"
+                  className="px-4 py-2 bg-gray-100 hover:bg-gray-200 transition-colors font-bold disabled:opacity-50"
                 >
                   +
                 </button>
@@ -872,17 +918,17 @@ export function ProductDetailPage() {
               <div className="flex gap-3">
                 <Button
                   onClick={handleAddToCart}
-                  disabled={(product.stock ?? 0) <= 0}
-                  className="flex-1 bg-[#0f4c2b] hover:bg-[#1a5f3a] text-white py-3 rounded-xl font-semibold transition-all hover:shadow-lg"
+                  disabled={!canOrder}
+                  className="flex-1 bg-[#0f4c2b] hover:bg-[#1a5f3a] text-white py-3 rounded-xl font-semibold transition-all hover:shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"
                   size="lg"
                 >
                   <ShoppingCart className="h-5 w-5 mr-2" />
-                  Ajouter au panier
+                  {!productAvailable ? 'Indisponible' : productOutOfStock ? 'Rupture de stock' : 'Ajouter au panier'}
                 </Button>
                 <Button
                   onClick={handleBuyNow}
-                  disabled={(product.stock ?? 0) <= 0}
-                  className="flex-1 bg-orange-500 hover:bg-orange-600 text-white py-3 rounded-xl font-semibold transition-all hover:shadow-lg"
+                  disabled={!canOrder}
+                  className="flex-1 bg-orange-500 hover:bg-orange-600 text-white py-3 rounded-xl font-semibold transition-all hover:shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"
                   size="lg"
                 >
                   Commander
@@ -891,8 +937,8 @@ export function ProductDetailPage() {
 
               <button
                 onClick={handleWhatsAppOrder}
-                disabled={(product.stock ?? 0) <= 0 || whatsappLoading || request.submitted}
-                className="w-full flex items-center justify-center gap-2 bg-green-500 hover:bg-green-600 text-white py-3 rounded-xl font-semibold transition-all hover:shadow-lg disabled:opacity-50"
+                disabled={!canOrder || whatsappLoading || request.submitted}
+                className="w-full flex items-center justify-center gap-2 bg-green-500 hover:bg-green-600 text-white py-3 rounded-xl font-semibold transition-all hover:shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <MessageCircle className="h-5 w-5" />
                 Demander via WhatsApp

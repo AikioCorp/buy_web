@@ -107,6 +107,7 @@ import AdminNotificationsPage from './pages/dashboard/admin/AdminNotificationsPa
 import SuperAdminShopRequestsPage from './pages/dashboard/admin/SuperAdminShopRequestsPage'
 import AdminRevenuePage from './pages/dashboard/admin/AdminRevenuePage'
 import SuperAdminCouponsPage from './pages/dashboard/admin/SuperAdminCouponsPage'
+import SuperAdminNewsletterPage from './pages/dashboard/admin/SuperAdminNewsletterPage'
 import NotFoundPage from './pages/NotFoundPage'
 import { useAuthStore } from './stores/authStore'
 
@@ -228,6 +229,7 @@ function App() {
                 <Route path="flash-sales" element={<FlashSalesManagementPage />} />
                 <Route path="revenue" element={<AdminRevenuePage />} />
                 <Route path="coupons" element={<SuperAdminCouponsPage />} />
+                <Route path="newsletter" element={<SuperAdminNewsletterPage />} />
               </Route>
 
               {/* Routes du dashboard super admin */}
@@ -257,6 +259,7 @@ function App() {
                 <Route path="flash-sales" element={<FlashSalesManagementPage />} />
                 <Route path="revenue" element={<AdminRevenuePage />} />
                 <Route path="coupons" element={<SuperAdminCouponsPage />} />
+                <Route path="newsletter" element={<SuperAdminNewsletterPage />} />
               </Route>
 
               {/* 404 - Catch all unmatched routes */}

@@ -4,6 +4,7 @@ import { useFavoritesStore } from '@/store/favoritesStore'
 import { useCartStore } from '@/store/cartStore'
 import { useToast } from '@/components/Toast'
 import { formatAmount } from '@/lib/utils'
+import { isProductAvailableForClient, isProductOutOfStock } from '@/lib/api/productsService'
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://buymore-api-production.up.railway.app'
 
@@ -55,6 +56,14 @@ export function FavoritesPage() {
   const navigate = useNavigate()
 
   const handleAddToCart = (product: any) => {
+    if (!isProductAvailableForClient(product)) {
+      showToast('Ce produit est actuellement indisponible.', 'error')
+      return
+    }
+    if (isProductOutOfStock(product)) {
+      showToast('Ce produit est en rupture de stock.', 'error')
+      return
+    }
     if (Array.isArray(product?.variants) && product.variants.length > 0) {
       showToast('Veuillez choisir une variante sur la fiche produit.', 'info')
       navigate(`/products/${product.slug || product.id}`)

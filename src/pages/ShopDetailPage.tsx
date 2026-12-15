@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { shopsService, Shop } from '@/lib/api/shopsService'
-import { productsService, Product } from '@/lib/api/productsService'
+import { productsService, Product, isProductAvailableForClient, isProductOutOfStock } from '@/lib/api/productsService'
 import { CardContent } from '@/components/Card'
 import { SmartBackButton } from '@/components/SmartBackButton'
 import { Package, Store, Star, ShoppingBag, Heart, ShoppingCart, Eye, ChevronRight, MapPin, ArrowLeft, MessageCircle, X } from 'lucide-react'
@@ -457,7 +457,9 @@ export function ShopDetailPage() {
             </div>
           ) : (
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              {filteredProducts.map((product) => (
+              {filteredProducts.filter(isProductAvailableForClient).map((product) => {
+                const outOfStock = isProductOutOfStock(product)
+                return (
                 <Link 
                   key={product.id} 
                   to={`/products/${product.slug || product.id}`}
@@ -466,6 +468,11 @@ export function ShopDetailPage() {
                   onMouseLeave={() => setHoveredProduct(null)}
                 >
                   <div className="relative aspect-square bg-gray-100 overflow-hidden">
+                    {outOfStock && (
+                      <span className="absolute top-2 left-2 z-10 bg-red-600 text-white text-xs font-bold px-2.5 py-1 rounded-full shadow">
+                        Rupture de stock
+                      </span>
+                    )}
                     {getProductImage(product) ? (
                       <img
                         src={getProductImage(product)}
@@ -496,22 +503,28 @@ export function ShopDetailPage() {
                       >
                         <Heart className={`w-4 h-4 ${isFavorite(product.id) ? 'fill-current' : ''}`} />
                       </button>
-                      <button 
-                        onClick={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          if (Array.isArray((product as any).variants) && (product as any).variants.length > 0) {
-                            showToast('Veuillez choisir une variante sur la fiche produit.', 'info');
-                            navigate(`/products/${product.slug || product.id}`);
-                            return;
-                          }
-                          addItem(product, 1);
-                          showToast(`${product.name} ajouté au panier !`, 'success');
-                        }}
-                        className="w-8 h-8 rounded-full bg-white shadow flex items-center justify-center hover:bg-green-500 hover:text-white transition-colors"
-                      >
-                        <ShoppingCart className="w-4 h-4" />
-                      </button>
+                      {!outOfStock && (
+                        <button
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            if (isProductOutOfStock(product)) {
+                              showToast('Ce produit est en rupture de stock.', 'error');
+                              return;
+                            }
+                            if (Array.isArray((product as any).variants) && (product as any).variants.length > 0) {
+                              showToast('Veuillez choisir une variante sur la fiche produit.', 'info');
+                              navigate(`/products/${product.slug || product.id}`);
+                              return;
+                            }
+                            addItem(product, 1);
+                            showToast(`${product.name} ajouté au panier !`, 'success');
+                          }}
+                          className="w-8 h-8 rounded-full bg-white shadow flex items-center justify-center hover:bg-green-500 hover:text-white transition-colors"
+                        >
+                          <ShoppingCart className="w-4 h-4" />
+                        </button>
+                      )}
                       <button 
                         onClick={(e) => {
                           e.preventDefault();
@@ -538,7 +551,7 @@ export function ShopDetailPage() {
                     </p>
                   </CardContent>
                 </Link>
-              ))}
+              )})}
             </div>
           )}
 

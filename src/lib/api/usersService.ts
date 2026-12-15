@@ -39,77 +39,71 @@ export interface CreateUserData {
 
 class UsersService {
   async createUser(data: CreateUserData) {
-    try {
-      const response = await apiClient.post<UserData>('/api/admin/users/', data)
-      return {
-        data: response.data,
-        status: response.status,
-      }
-    } catch (error: any) {
-      throw new Error(error.response?.data?.message || 'Erreur lors de la création de l\'utilisateur')
+    const response = await apiClient.post<UserData>('/api/admin/users/', data)
+    if (response.error) {
+      throw new Error(response.error)
+    }
+    return {
+      data: response.data,
+      status: response.status,
     }
   }
 
   async getAllUsers(page: number = 1, pageSize: number = 20) {
-    try {
-      const response = await apiClient.get<UsersListResponse>(
-        `/api/admin/users/?page=${page}&page_size=${pageSize}`
-      )
-      return {
-        data: response.data,
-        status: response.status,
-      }
-    } catch (error: any) {
-      throw new Error(error.response?.data?.message || 'Erreur lors de la récupération des utilisateurs')
+    const response = await apiClient.get<UsersListResponse>(
+      `/api/admin/users/?page=${page}&page_size=${pageSize}`
+    )
+    if (response.error) {
+      throw new Error(response.error)
+    }
+    return {
+      data: response.data,
+      status: response.status,
     }
   }
 
   async getUserById(userId: string) {
-    try {
-      const response = await apiClient.get<UserData>(`/api/admin/users/${userId}/`)
-      return {
-        data: response.data,
-        status: response.status,
-      }
-    } catch (error: any) {
-      throw new Error(error.response?.data?.message || 'Erreur lors de la récupération de l\'utilisateur')
+    const response = await apiClient.get<UserData>(`/api/admin/users/${userId}/`)
+    if (response.error) {
+      throw new Error(response.error)
+    }
+    return {
+      data: response.data,
+      status: response.status,
     }
   }
 
   async updateUser(userId: string, data: Partial<UserData>) {
-    try {
-      const response = await apiClient.patch<UserData>(`/api/admin/users/${userId}/`, data)
-      return {
-        data: response.data,
-        status: response.status,
-      }
-    } catch (error: any) {
-      throw new Error(error.response?.data?.message || 'Erreur lors de la mise à jour de l\'utilisateur')
+    const response = await apiClient.patch<UserData>(`/api/admin/users/${userId}/`, data)
+    if (response.error) {
+      throw new Error(response.error)
+    }
+    return {
+      data: response.data,
+      status: response.status,
     }
   }
 
   async deleteUser(userId: string) {
-    try {
-      const response = await apiClient.delete(`/api/admin/users/${userId}/`)
-      return {
-        status: response.status,
-      }
-    } catch (error: any) {
-      throw new Error(error.response?.data?.message || 'Erreur lors de la suppression de l\'utilisateur')
+    const response = await apiClient.delete(`/api/admin/users/${userId}/`)
+    if (response.error) {
+      throw new Error(response.error)
+    }
+    return {
+      status: response.status,
     }
   }
 
   async searchUsers(query: string, page: number = 1, _pageSize: number = 20) {
-    try {
-      const response = await apiClient.get<UsersListResponse>(
-        `/api/admin/users/?search=${encodeURIComponent(query)}&page=${page}`
-      )
-      return {
-        data: response.data,
-        status: response.status,
-      }
-    } catch (error: any) {
-      throw new Error(error.response?.data?.message || 'Erreur lors de la recherche d\'utilisateurs')
+    const response = await apiClient.get<UsersListResponse>(
+      `/api/admin/users/?search=${encodeURIComponent(query)}&page=${page}`
+    )
+    if (response.error) {
+      throw new Error(response.error)
+    }
+    return {
+      data: response.data,
+      status: response.status,
     }
   }
 

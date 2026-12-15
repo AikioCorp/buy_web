@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef, useCallback } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Search, Filter, Grid, List, ShoppingCart, Heart, X, SlidersHorizontal, Star, Package, ChevronDown, ChevronUp, Tag, DollarSign } from 'lucide-react'
-import { Product } from '../lib/api/productsService'
+import { Product, isProductAvailableForClient, isProductOutOfStock } from '../lib/api/productsService'
 import { categoriesService } from '../lib/api/categoriesService'
 import productCacheService from '../services/productCache.service'
 import { useFavoritesStore } from '../store/favoritesStore'
@@ -274,6 +274,7 @@ export function ProductsPage() {
   }
 
   const filteredProducts = products.filter(product => {
+    if (!isProductAvailableForClient(product)) return false
     const matchesSearch = product.name.toLowerCase().includes(searchQuery.toLowerCase())
     const productPrice = getPrice(product)
     const matchesPrice = productPrice >= priceRange[0] && productPrice <= priceRange[1]
@@ -622,27 +623,37 @@ export function ProductsPage() {
                         >
                           <Heart size={14} className={isFavorite(product.id) ? 'fill-current' : ''} />
                         </button>
-                        <button
-                          className="p-1.5 rounded-full shadow bg-white/90 hover:bg-green-500 hover:text-white transition-colors"
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            if (Array.isArray((product as any).variants) && (product as any).variants.length > 0) {
-                              showToast('Veuillez choisir une variante sur la fiche produit.', 'info');
-                              navigate(`/products/${product.slug || product.id}`);
-                              return;
-                            }
-                            const { addItem } = useCartStore.getState();
-                            addItem(product, 1);
-                            showToast(`${product.name} ajouté au panier !`, 'success');
-                          }}
-                        >
-                          <ShoppingCart size={14} />
-                        </button>
+                        {!isProductOutOfStock(product) && (
+                          <button
+                            className="p-1.5 rounded-full shadow bg-white/90 hover:bg-green-500 hover:text-white transition-colors"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              if (isProductOutOfStock(product)) {
+                                showToast('Ce produit est en rupture de stock.', 'error');
+                                return;
+                              }
+                              if (Array.isArray((product as any).variants) && (product as any).variants.length > 0) {
+                                showToast('Veuillez choisir une variante sur la fiche produit.', 'info');
+                                navigate(`/products/${product.slug || product.id}`);
+                                return;
+                              }
+                              const { addItem } = useCartStore.getState();
+                              addItem(product, 1);
+                              showToast(`${product.name} ajouté au panier !`, 'success');
+                            }}
+                          >
+                            <ShoppingCart size={14} />
+                          </button>
+                        )}
                       </div>
 
                       {/* Stock badge */}
-                      {(product.stock ?? 0) > 0 && (
+                      {isProductOutOfStock(product) ? (
+                        <span className="absolute bottom-1.5 left-1.5 px-2 py-0.5 bg-red-600 text-white text-[10px] font-bold rounded shadow">
+                          Rupture de stock
+                        </span>
+                      ) : (
                         <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 bg-green-500 text-white text-[10px] font-medium rounded">
                           En stock
                         </span>
@@ -713,10 +724,31 @@ export function ProductsPage() {
                           {formatPrice(getPrice(product))}
                         </span>
 
-                        <button className="px-4 py-2 bg-[#0f4c2b] text-white rounded-lg font-medium hover:bg-[#1a5f3a] transition-colors flex items-center gap-2">
-                          <ShoppingCart size={18} />
-                          Ajouter
-                        </button>
+                        {isProductOutOfStock(product) ? (
+                          <span className="px-4 py-2 bg-red-100 text-red-700 rounded-lg font-semibold text-sm">
+                            Rupture de stock
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              if (Array.isArray((product as any).variants) && (product as any).variants.length > 0) {
+                                showToast('Veuillez choisir une variante sur la fiche produit.', 'info');
+                                navigate(`/products/${product.slug || product.id}`);
+                                return;
+                              }
+                              const { addItem } = useCartStore.getState();
+                              addItem(product, 1);
+                              showToast(`${product.name} ajouté au panier !`, 'success');
+                            }}
+                            className="px-4 py-2 bg-[#0f4c2b] text-white rounded-lg font-medium hover:bg-[#1a5f3a] transition-colors flex items-center gap-2"
+                          >
+                            <ShoppingCart size={18} />
+                            Ajouter
+                          </button>
+                        )}
                       </div>
                     </div>
                   </Link>

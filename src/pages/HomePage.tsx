@@ -7,15 +7,18 @@ import {
   Smartphone, Home, Shirt, Dumbbell, Laptop, Zap, Gift, Percent, Tag,
   Headphones, Monitor, Watch, Camera, FolderTree
 } from 'lucide-react'
-import { Product, productsService } from '../lib/api/productsService'
+import { Product, productsService, isProductAvailableForClient, isProductOutOfStock } from '../lib/api/productsService'
 import { categoriesService } from '../lib/api/categoriesService'
 import { shopsService, Shop } from '../lib/api/shopsService'
 import { homepageService, HeroSlider, PromoBanner } from '../lib/api/homepageService'
 import { flashSalesService, ActiveFlashSale } from '../lib/api/flashSalesService'
+import { newsletterService } from '../lib/api/newsletterService'
 import { useCartStore } from '../store/cartStore'
 import { useFavoritesStore } from '../store/favoritesStore'
 import { useToast } from '../components/Toast'
 import { formatAmount } from '@/lib/utils'
+import { IS_CHRISTMAS_THEME } from '../config/seasonalTheme'
+import { ChristmasSnow } from '../components/ChristmasSnow'
 
 // Composant de chargement progressif - les sections ne se rendent que quand elles sont visibles
 const LazySection = ({ children, fallback, rootMargin = '200px' }: { children: React.ReactNode, fallback?: React.ReactNode, rootMargin?: string }) => {
@@ -273,6 +276,50 @@ export function HomePage() {
   const [apiProducts, setApiProducts] = useState<any[]>([])
   const [productsLoading, setProductsLoading] = useState(true)
   const [hoveredProduct, setHoveredProduct] = useState<number | null>(null)
+  const [newsletterEmail, setNewsletterEmail] = useState('')
+  const [newsletterLoading, setNewsletterLoading] = useState(false)
+  const [newsletterFeedback, setNewsletterFeedback] = useState<{
+    type: 'success' | 'info' | 'error'
+    text: string
+  } | null>(null)
+
+  const handleNewsletterSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const trimmed = newsletterEmail.trim()
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+    if (!trimmed || !emailRegex.test(trimmed)) {
+      setNewsletterFeedback({
+        type: 'error',
+        text: 'Veuillez saisir une adresse email valide.',
+      })
+      return
+    }
+
+    try {
+      setNewsletterLoading(true)
+      setNewsletterFeedback(null)
+      const res = await newsletterService.subscribe(trimmed, 'homepage')
+      if (res.alreadySubscribed || res.already_subscribed) {
+        setNewsletterFeedback({
+          type: 'info',
+          text: res.message || 'Cette adresse email est déjà inscrite à notre newsletter.',
+        })
+      } else {
+        setNewsletterFeedback({
+          type: 'success',
+          text: res.message || 'Merci ! Votre inscription à la newsletter est confirmée.',
+        })
+        setNewsletterEmail('')
+      }
+    } catch (err: any) {
+      setNewsletterFeedback({
+        type: 'error',
+        text: err?.message || "Impossible d'enregistrer votre inscription pour le moment.",
+      })
+    } finally {
+      setNewsletterLoading(false)
+    }
+  }
   const [currentBanner, setCurrentBanner] = useState(0)
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
   const [dynamicCategories, setDynamicCategories] = useState<DynamicCategory[]>([])
@@ -1115,6 +1162,14 @@ export function HomePage() {
   const handleAddToCart = (e: React.MouseEvent, product: any) => {
     e.preventDefault()
     e.stopPropagation()
+    if (!isProductAvailableForClient(product)) {
+      showToast('Ce produit est actuellement indisponible.', 'error')
+      return
+    }
+    if (isProductOutOfStock(product)) {
+      showToast('Ce produit est en rupture de stock.', 'error')
+      return
+    }
     if (Array.isArray(product?.variants) && product.variants.length > 0) {
       showToast('Veuillez choisir une variante sur la fiche produit.', 'info')
       navigate(`/products/${product.slug || product.id}`)
@@ -1138,6 +1193,8 @@ export function HomePage() {
   }
 
   const ProductCard = ({ product, index, showDiscount = false, dark = false }: { product: any, index: number, showDiscount?: boolean, dark?: boolean }) => {
+    if (!isProductAvailableForClient(product)) return null
+    const outOfStock = isProductOutOfStock(product)
     const discountPercent = getDiscountPercent(product)
     // Vérifier si la promo est active (prix valide + dans la période de validité)
     const bp = Number(product.base_price) || 0
@@ -1167,12 +1224,17 @@ export function HomePage() {
       >
         <div className="relative aspect-square bg-gray-50 overflow-hidden">
           {/* Product Banner - Enhanced */}
-          {hasDiscount && (
+          {outOfStock && (
+            <div className="absolute top-2 left-2 z-10 bg-red-600 text-white text-xs font-bold px-2.5 py-1 rounded-lg shadow-lg">
+              Rupture de stock
+            </div>
+          )}
+          {!outOfStock && hasDiscount && (
             <div className="absolute top-2 left-2 z-10 bg-gradient-to-r from-red-500 to-pink-600 text-white text-xs font-bold px-3 py-1.5 rounded-lg shadow-lg">
               -{discountPercent}% OFF
             </div>
           )}
-          {index < 3 && !hasDiscount && (
+          {!outOfStock && index < 3 && !hasDiscount && (
             <div className="absolute top-2 left-2 z-10 bg-gradient-to-r from-orange-500 to-red-600 text-white text-xs font-bold px-3 py-1.5 rounded-lg shadow-lg flex items-center gap-1">
               🔥 HOT
             </div>
@@ -1199,12 +1261,14 @@ export function HomePage() {
             >
               <Heart className={`w-4 h-4 ${isFavorite(product.id) ? 'fill-current' : ''}`} />
             </button>
-            <button
-              onClick={(e) => handleAddToCart(e, product)}
-              className="w-8 h-8 rounded-full bg-white shadow flex items-center justify-center hover:bg-green-500 hover:text-white transition-colors"
-            >
-              <ShoppingCart className="w-4 h-4" />
-            </button>
+            {!outOfStock && (
+              <button
+                onClick={(e) => handleAddToCart(e, product)}
+                className="w-8 h-8 rounded-full bg-white shadow flex items-center justify-center hover:bg-green-500 hover:text-white transition-colors"
+              >
+                <ShoppingCart className="w-4 h-4" />
+              </button>
+            )}
             <button
               onClick={(e) => handleQuickView(e, product)}
               className="w-8 h-8 rounded-full bg-white shadow flex items-center justify-center hover:bg-blue-500 hover:text-white transition-colors"
@@ -1370,26 +1434,70 @@ export function HomePage() {
 
             {/* Hero Carousel */}
             <div className="flex-1">
-              <div className="relative h-[300px] md:h-[400px] rounded-xl overflow-hidden">
-                {heroSliders.map((banner, index) => (
-                  <div key={index} className={`absolute inset-0 transition-all duration-700 ${currentBanner === index ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
-                    <div className={`h-full bg-gradient-to-r ${banner.bg_color} flex items-center relative`}>
-                      <div className="absolute inset-0 bg-black/20"></div>
-                      <img src={banner.image_url} alt="" className="absolute right-0 top-0 h-full w-1/2 object-cover opacity-50" style={{ objectPosition: banner.image_position || 'center center' }} />
-                      <div className="container mx-auto px-6 md:px-12 relative z-10">
-                        <span className="inline-block px-3 py-1 bg-white/20 backdrop-blur rounded-full text-white text-sm mb-3">{banner.subtitle}</span>
-                        <h1 className="text-3xl md:text-5xl font-black text-white mb-3">{banner.title}</h1>
-                        <p className="text-white/90 mb-6 text-lg">{banner.description}</p>
-                        <Link to={banner.cta_link} className="inline-flex items-center gap-2 bg-white text-gray-900 px-6 py-3 rounded-full font-bold hover:bg-yellow-400 transition-colors">
-                          {banner.cta_text} <ArrowRight className="w-5 h-5" />
-                        </Link>
+              <div className="relative h-[300px] md:h-[400px] rounded-xl overflow-hidden bg-gray-900">
+                {heroSliders.map((banner, index) => {
+                  const hasImage = Boolean(banner.image_url && banner.image_url.trim())
+                  const hasSubtitle = Boolean(banner.subtitle && banner.subtitle.trim())
+                  const hasTitle = Boolean(banner.title && banner.title.trim())
+                  const hasDescription = Boolean(banner.description && banner.description.trim())
+                  const hasCta = Boolean(banner.cta_text && banner.cta_text.trim())
+                  const hasAnyText = hasSubtitle || hasTitle || hasDescription || hasCta
+
+                  return (
+                    <div
+                      key={index}
+                      className={`absolute inset-0 transition-all duration-700 ${currentBanner === index ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
+                    >
+                      <div className={`h-full flex items-center relative ${hasImage ? '' : `bg-gradient-to-r ${banner.bg_color || 'from-[#0f4c2b] to-[#1a5f3a]'}`}`}>
+                        {hasImage && (
+                          <img
+                            src={banner.image_url}
+                            alt={banner.title || ''}
+                            className="absolute inset-0 w-full h-full object-cover"
+                            style={{ objectPosition: banner.image_position || 'center center' }}
+                          />
+                        )}
+                        {hasAnyText && (
+                          <>
+                            {hasImage && (
+                              <div className="pointer-events-none absolute inset-y-0 left-0 w-3/4 md:w-2/3 bg-gradient-to-r from-black/45 via-black/20 to-transparent" />
+                            )}
+                            <div className="container mx-auto px-6 md:px-12 relative z-10">
+                              <div className="max-w-xl">
+                                {hasSubtitle && (
+                                  <span className="inline-block px-3 py-1 bg-black/35 backdrop-blur-sm rounded-full text-white text-sm mb-3 drop-shadow">
+                                    {banner.subtitle}
+                                  </span>
+                                )}
+                                {hasTitle && (
+                                  <h1 className="text-3xl md:text-5xl font-black text-white mb-3 drop-shadow-[0_2px_6px_rgba(0,0,0,0.55)]">
+                                    {banner.title}
+                                  </h1>
+                                )}
+                                {hasDescription && (
+                                  <p className="text-white/95 mb-6 text-lg drop-shadow-[0_1px_4px_rgba(0,0,0,0.55)]">
+                                    {banner.description}
+                                  </p>
+                                )}
+                                {hasCta && (
+                                  <Link
+                                    to={banner.cta_link || '/deals'}
+                                    className="inline-flex items-center gap-2 bg-white text-gray-900 px-6 py-3 rounded-full font-bold hover:bg-yellow-400 transition-colors shadow-lg"
+                                  >
+                                    {banner.cta_text} <ArrowRight className="w-5 h-5" />
+                                  </Link>
+                                )}
+                              </div>
+                            </div>
+                          </>
+                        )}
                       </div>
                     </div>
-                  </div>
-                ))}
+                  )
+                })}
                 <button onClick={prevBanner} className="absolute left-3 top-1/2 -translate-y-1/2 z-20 w-12 h-12 rounded-full bg-white/40 backdrop-blur-sm flex items-center justify-center text-white hover:bg-white/60 transition-all shadow-lg cursor-pointer"><ChevronLeft className="w-7 h-7" /></button>
                 <button onClick={nextBanner} className="absolute right-3 top-1/2 -translate-y-1/2 z-20 w-12 h-12 rounded-full bg-white/40 backdrop-blur-sm flex items-center justify-center text-white hover:bg-white/60 transition-all shadow-lg cursor-pointer"><ChevronRight className="w-7 h-7" /></button>
-                <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex gap-2">
+                <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex gap-2">
                   {heroSliders.map((_, index) => (<button key={index} onClick={() => setCurrentBanner(index)} className={`h-2 rounded-full transition-all ${currentBanner === index ? 'bg-white w-8' : 'bg-white/50 w-2'}`} />))}
                 </div>
               </div>
@@ -1402,21 +1510,48 @@ export function HomePage() {
                     const index = (currentPromoBanner + offset) % promoBannersData.length
                     const banner = promoBannersData[index]
                     if (!banner) return null
+                    const hasImage = Boolean(banner.image_url && banner.image_url.trim())
+                    const hasText = Boolean(
+                      (banner.subtitle && banner.subtitle.trim()) ||
+                      (banner.title && banner.title.trim()) ||
+                      (banner.discount && banner.discount.trim())
+                    )
                     
                     return (
                       <Link 
                         key={index} 
                         to={banner.link || '/deals'} 
-                        className={`relative h-24 md:h-28 rounded-xl overflow-hidden bg-gradient-to-r ${banner.bg_color} group transition-all duration-700`}
+                        className={`relative h-24 md:h-28 rounded-xl overflow-hidden group transition-all duration-700 ${hasImage ? 'bg-gray-900' : `bg-gradient-to-r ${banner.bg_color || 'from-[#0f4c2b] to-[#1a5f3a]'}`}`}
                       >
-                        <img src={banner.image_url} alt="" loading="lazy" className="absolute inset-0 w-full h-full object-cover opacity-30 group-hover:opacity-40 transition-opacity" style={{ objectPosition: banner.image_position || 'center center' }} />
-                        <div className="relative z-10 p-3 h-full flex flex-col justify-between">
-                          <div>
-                            <p className="text-white/80 text-xs">{banner.subtitle}</p>
-                            <h4 className="text-white font-bold text-sm md:text-base">{banner.title}</h4>
-                          </div>
-                          <span className="text-yellow-300 font-black text-lg">{banner.discount}</span>
-                        </div>
+                        {hasImage && (
+                          <img
+                            src={banner.image_url}
+                            alt={banner.title || ''}
+                            loading="lazy"
+                            className="absolute inset-0 w-full h-full object-cover opacity-95 group-hover:scale-105 transition-transform duration-500"
+                            style={{ objectPosition: banner.image_position || 'center center' }}
+                          />
+                        )}
+                        {hasText && (
+                          <>
+                            {hasImage && (
+                              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-3/4 bg-gradient-to-t from-black/70 via-black/30 to-transparent" />
+                            )}
+                            <div className="relative z-10 p-3 h-full flex flex-col justify-between">
+                              <div>
+                                {banner.subtitle && (
+                                  <p className="text-white/90 text-xs drop-shadow">{banner.subtitle}</p>
+                                )}
+                                {banner.title && (
+                                  <h4 className="text-white font-bold text-sm md:text-base drop-shadow">{banner.title}</h4>
+                                )}
+                              </div>
+                              {banner.discount && (
+                                <span className="text-yellow-300 font-black text-lg drop-shadow">{banner.discount}</span>
+                              )}
+                            </div>
+                          </>
+                        )}
                       </Link>
                     )
                   })}
@@ -1669,7 +1804,16 @@ export function HomePage() {
                 <div className="flex items-center gap-4">
                   <div className="w-12 h-12 rounded-full bg-white/20 flex items-center justify-center"><Zap className="w-6 h-6 text-yellow-300" /></div>
                   <div>
-                    <h2 className="text-xl md:text-2xl font-bold text-white">{flashSaleData.flashSale.title}</h2>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-xl md:text-2xl font-bold text-white">
+                        {IS_CHRISTMAS_THEME ? `🎄 ${flashSaleData.flashSale.title}` : flashSaleData.flashSale.title}
+                      </h2>
+                      {IS_CHRISTMAS_THEME && (
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#f4d35e]/20 text-[#f4d35e] border border-[#f4d35e]/40">
+                          Édition Fêtes
+                        </span>
+                      )}
+                    </div>
                     <p className="text-white/80 text-sm">{flashSaleData.flashSale.description || `${saleProducts.length} produits en réduction`}</p>
                   </div>
                 </div>
@@ -1793,7 +1937,16 @@ export function HomePage() {
                     <Percent className="w-5 h-5 text-white" />
                   </div>
                   <div>
-                    <h2 className="text-xl font-bold text-gray-900">Promotions en cours</h2>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-xl font-bold text-gray-900">
+                        {IS_CHRISTMAS_THEME ? '🎄 Promotions en cours' : 'Promotions en cours'}
+                      </h2>
+                      {IS_CHRISTMAS_THEME && (
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#c81e2b]/10 text-[#9e1620] border border-[#f4d35e]">
+                          Spécial Noël
+                        </span>
+                      )}
+                    </div>
                     <p className="text-sm text-gray-500">{promoProducts.length} produit{promoProducts.length > 1 ? 's' : ''} en réduction</p>
                   </div>
                 </div>
@@ -2292,15 +2445,61 @@ export function HomePage() {
       )}
 
       {/* Newsletter */}
-      <section className="py-10 bg-gradient-to-r from-green-600 to-emerald-600">
-        <div className="container mx-auto px-4">
+      <section
+        className={`relative overflow-hidden ${
+          IS_CHRISTMAS_THEME
+            ? 'bg-gradient-to-r from-[#7f1119] via-[#9e1620] to-[#0f4c2b]'
+            : 'bg-gradient-to-r from-green-600 to-emerald-600'
+        }`}
+      >
+        {IS_CHRISTMAS_THEME && <div className="christmas-accent-bar w-full relative z-10" />}
+        <ChristmasSnow variant="subtle" />
+        <div className="container mx-auto px-4 py-10 relative z-10">
           <div className="max-w-2xl mx-auto text-center">
+            {IS_CHRISTMAS_THEME && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 mb-3 rounded-full text-xs font-bold bg-[#f4d35e]/20 text-[#f4d35e] border border-[#f4d35e]/50">
+                🎄 Spécial Fêtes
+              </span>
+            )}
             <h2 className="text-2xl md:text-3xl font-bold text-white mb-3">Inscrivez-vous à notre Newsletter</h2>
-            <p className="text-green-100 mb-6">Recevez nos offres exclusives et nouveautés en avant-première</p>
-            <form className="flex flex-col sm:flex-row gap-3 max-w-lg mx-auto">
-              <input type="email" placeholder="Votre adresse email" className="flex-1 px-5 py-3 rounded-full bg-white text-gray-900 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-yellow-400" />
-              <button type="submit" className="px-8 py-3 bg-yellow-400 text-green-900 rounded-full font-bold hover:bg-yellow-300 transition-colors">S'inscrire</button>
+            <p className={`${IS_CHRISTMAS_THEME ? 'text-white/90' : 'text-green-100'} mb-6`}>
+              Recevez nos offres exclusives et nouveautés en avant-première
+            </p>
+            <form onSubmit={handleNewsletterSubmit} noValidate className="flex flex-col sm:flex-row gap-3 max-w-lg mx-auto">
+              <input
+                type="email"
+                value={newsletterEmail}
+                onChange={(e) => {
+                  setNewsletterEmail(e.target.value)
+                  if (newsletterFeedback) setNewsletterFeedback(null)
+                }}
+                disabled={newsletterLoading}
+                placeholder="Votre adresse email"
+                aria-label="Adresse email pour la newsletter"
+                className="flex-1 px-5 py-3 rounded-full bg-white text-gray-900 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-yellow-400 disabled:opacity-70"
+              />
+              <button
+                type="submit"
+                disabled={newsletterLoading}
+                className="px-8 py-3 bg-yellow-400 text-green-900 rounded-full font-bold hover:bg-yellow-300 transition-colors disabled:opacity-70"
+              >
+                {newsletterLoading ? 'Inscription...' : "S'inscrire"}
+              </button>
             </form>
+            {newsletterFeedback && (
+              <p
+                role="status"
+                className={`mt-3 text-sm font-medium ${
+                  newsletterFeedback.type === 'error'
+                    ? 'text-red-100 bg-red-900/40 inline-block px-4 py-1.5 rounded-full'
+                    : newsletterFeedback.type === 'info'
+                      ? 'text-yellow-100 bg-black/20 inline-block px-4 py-1.5 rounded-full'
+                      : 'text-white bg-black/20 inline-block px-4 py-1.5 rounded-full'
+                }`}
+              >
+                {newsletterFeedback.text}
+              </p>
+            )}
             <p className="text-green-200 text-sm mt-4">🎁 -10% sur votre première commande</p>
           </div>
         </div>

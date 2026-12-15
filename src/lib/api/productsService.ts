@@ -3,6 +3,177 @@
  */
 
 import { apiClient } from './apiClient';
+import productCacheService from '../../services/productCache.service';
+
+export interface DeleteProductResult {
+  deleted?: boolean;
+  archived?: boolean;
+  message?: string;
+  product?: Product;
+}
+
+/**
+ * Vérifie si un produit est disponible côté client (actif).
+ */
+export function isProductAvailableForClient(
+  product?: Pick<Product, 'is_active'> | null
+): boolean {
+  return Boolean(product) && product?.is_active !== false;
+}
+
+/**
+ * Vérifie si un produit est en rupture de stock (stock <= 0 ou is_in_stock === false).
+ */
+export function isProductOutOfStock(
+  product?: Pick<Product, 'stock' | 'is_in_stock' | 'track_inventory' | 'variants'> | null
+): boolean {
+  if (!product) return true;
+  if (product.is_in_stock === false) return true;
+
+  if (product.stock !== undefined && product.stock !== null) {
+    const stockNum = Number(product.stock);
+    if (Number.isFinite(stockNum) && stockNum <= 0) {
+      return true;
+    }
+  }
+
+  if (Array.isArray(product.variants) && product.variants.length > 0) {
+    const hasAvailableVariant = product.variants.some(
+      (v) => v.is_active !== false && Number(v.stock ?? 0) > 0
+    );
+    if (!hasAvailableVariant) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Parse un entier positif ou nul sans jamais transformer 0 en fallback.
+ */
+export function parseNonNegativeInt(value: unknown, fallback = 0): number {
+  if (value === '' || value === null || value === undefined) return fallback;
+  const parsed = typeof value === 'number' ? value : Number(String(value).trim());
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.max(0, Math.floor(parsed));
+}
+
+/**
+ * Normalise une date promo (datetime-local ou ISO) vers ISO 8601 ou null.
+ */
+export function sanitizePromoDate(value?: string | null): string | null {
+  if (!value || !String(value).trim()) return null;
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed.toISOString();
+}
+
+/**
+ * Nettoie un payload produit avant envoi à l'API (évite NaN, "", undefined qui empêchent d'effacer un champ, etc.).
+ */
+export function sanitizeProductPayload<T extends Partial<CreateProductData>>(data: T): T {
+  const payload: Record<string, any> = {};
+
+  for (const [key, value] of Object.entries(data)) {
+    if (value !== undefined) {
+      payload[key] = value;
+    }
+  }
+
+  if (typeof payload.name === 'string') {
+    payload.name = payload.name.trim();
+  }
+  if (typeof payload.slug === 'string') {
+    payload.slug = payload.slug.trim();
+  }
+  if (typeof payload.sku === 'string') {
+    payload.sku = payload.sku.trim() || null;
+  }
+
+  if ('base_price' in payload) {
+    const num = Number(payload.base_price);
+    if (Number.isFinite(num) && num > 0) {
+      payload.base_price = String(num);
+    }
+  }
+
+  if ('promo_price' in payload) {
+    if (payload.promo_price === '' || payload.promo_price === null) {
+      payload.promo_price = null;
+    } else {
+      const num = Number(payload.promo_price);
+      payload.promo_price = Number.isFinite(num) && num > 0 ? String(num) : null;
+    }
+  }
+
+  if ('promo_start_date' in payload) {
+    payload.promo_start_date = sanitizePromoDate(payload.promo_start_date);
+  }
+  if ('promo_end_date' in payload) {
+    payload.promo_end_date = sanitizePromoDate(payload.promo_end_date);
+  }
+
+  if ('stock' in payload) {
+    const stockVal = parseNonNegativeInt(payload.stock, 0);
+    payload.stock = stockVal;
+    if (stockVal === 0 && payload.track_inventory === undefined) {
+      payload.track_inventory = true;
+    }
+  }
+
+  if ('low_stock_threshold' in payload) {
+    payload.low_stock_threshold = parseNonNegativeInt(payload.low_stock_threshold, 10);
+  }
+
+  if ('category_ids' in payload) {
+    if (Array.isArray(payload.category_ids)) {
+      payload.category_ids = payload.category_ids
+        .map((id: unknown) => Number(id))
+        .filter((id: number) => Number.isInteger(id) && id > 0);
+    } else {
+      delete payload.category_ids;
+    }
+  }
+
+  if ('category_id' in payload) {
+    const catId = Number(payload.category_id);
+    if (Number.isInteger(catId) && catId > 0) {
+      payload.category_id = catId;
+    } else {
+      delete payload.category_id;
+    }
+  }
+
+  if ('category' in payload) {
+    const catId = Number(payload.category);
+    if (Number.isInteger(catId) && catId > 0) {
+      payload.category = catId;
+      if (!payload.category_id) {
+        payload.category_id = catId;
+      }
+    } else {
+      delete payload.category;
+    }
+  }
+
+  if ('store_id' in payload) {
+    const storeId = Number(payload.store_id);
+    if (Number.isInteger(storeId) && storeId > 0) {
+      payload.store_id = storeId;
+    } else {
+      delete payload.store_id;
+    }
+  }
+
+  if ('images_to_delete' in payload) {
+    if (!Array.isArray(payload.images_to_delete) || payload.images_to_delete.length === 0) {
+      delete payload.images_to_delete;
+    }
+  }
+
+  return payload as T;
+}
 
 export interface Product {
   id: number;
@@ -114,6 +285,7 @@ export interface CreateProductData {
   track_inventory?: boolean;
   low_stock_threshold?: number;
   is_active?: boolean;
+  sku?: string | null;
   // Product features
   delivery_time?: string;
   warranty_duration?: string;
@@ -178,21 +350,35 @@ export const productsService = {
    * Créer un nouveau produit (vendeur uniquement)
    */
   async createProduct(data: CreateProductData) {
-    return apiClient.post<Product>('/api/my-products', data);
+    const payload = sanitizeProductPayload(data);
+    const response = await apiClient.post<Product>('/api/my-products', payload);
+    if (!response.error) {
+      productCacheService.clearCache();
+    }
+    return response;
   },
 
   /**
    * Mettre à jour un produit (vendeur uniquement)
    */
   async updateProduct(id: number, data: Partial<CreateProductData>) {
-    return apiClient.patch<Product>(`/api/my-products/${id}`, data);
+    const payload = sanitizeProductPayload(data);
+    const response = await apiClient.patch<Product>(`/api/my-products/${id}`, payload);
+    if (!response.error) {
+      productCacheService.clearCache();
+    }
+    return response;
   },
 
   /**
    * Supprimer un produit (vendeur uniquement)
    */
   async deleteProduct(id: number) {
-    return apiClient.delete(`/api/my-products/${id}`);
+    const response = await apiClient.delete<DeleteProductResult>(`/api/my-products/${id}`);
+    if (!response.error) {
+      productCacheService.clearCache();
+    }
+    return response;
   },
 
   /**
@@ -202,6 +388,7 @@ export const productsService = {
     const queryParams = new URLSearchParams();
     if (params?.page) queryParams.append('page', params.page.toString());
     if (params?.page_size) queryParams.append('page_size', params.page_size.toString());
+    queryParams.append('include_inactive', 'true');
     const endpoint = `/api/my-products${queryParams.toString() ? `?${queryParams}` : ''}`;
     return apiClient.get<ProductsResponse | Product[]>(endpoint);
   },
@@ -281,6 +468,8 @@ export const productsService = {
     category_id?: number;
     store_id?: number;
     is_on_promo?: boolean;
+    include_inactive?: boolean;
+    is_active?: boolean;
   }) {
     try {
       const queryParams = new URLSearchParams();
@@ -298,6 +487,8 @@ export const productsService = {
       if (params?.category_id) queryParams.append('category_id', params.category_id.toString());
       if (params?.store_id) queryParams.append('store_id', params.store_id.toString());
       if (params?.is_on_promo) queryParams.append('is_on_promo', 'true');
+      if (params?.include_inactive !== false) queryParams.append('include_inactive', 'true');
+      if (params?.is_active !== undefined) queryParams.append('is_active', String(params.is_active));
       
       // Force light=false pour obtenir tous les champs (promo_price, promo_start_date, promo_end_date, etc.)
       queryParams.append('light', 'false');
@@ -315,6 +506,7 @@ export const productsService = {
       if (response.error) {
         return {
           data: { count: 0, next: null, previous: null, results: [] },
+          error: response.error,
           status: response.status
         };
       }
@@ -338,6 +530,7 @@ export const productsService = {
       }
       return {
         data: { count: 0, next: null, previous: null, results: [] },
+        error: error?.message || 'Erreur lors du chargement des produits',
         status: error.response?.status || 500
       };
     }
@@ -347,10 +540,12 @@ export const productsService = {
    * Créer un produit (Admin)
    */
   async createProductAdmin(data: CreateProductData) {
-    const response = await apiClient.post<Product>('/api/products', data);
+    const payload = sanitizeProductPayload(data);
+    const response = await apiClient.post<Product>('/api/products', payload);
     if (response.error) {
       throw new Error(response.error);
     }
+    productCacheService.clearCache();
     return { data: response.data, status: response.status };
   },
 
@@ -358,10 +553,12 @@ export const productsService = {
    * Modifier un produit (Admin)
    */
   async updateProductAdmin(id: number, data: Partial<CreateProductData>) {
-    const response = await apiClient.patch<Product>(`/api/products/${id}`, data);
+    const payload = sanitizeProductPayload(data);
+    const response = await apiClient.patch<Product>(`/api/products/${id}`, payload);
     if (response.error) {
       throw new Error(response.error);
     }
+    productCacheService.clearCache();
     return { data: response.data, status: response.status };
   },
 
@@ -369,11 +566,12 @@ export const productsService = {
    * Supprimer un produit (Admin)
    */
   async deleteProductAdmin(id: number) {
-    const response = await apiClient.delete(`/api/products/${id}`);
+    const response = await apiClient.delete<DeleteProductResult>(`/api/products/${id}`);
     if (response.error) {
       throw new Error(response.error);
     }
-    return { status: response.status };
+    productCacheService.clearCache();
+    return { data: response.data, status: response.status };
   },
 
   /**

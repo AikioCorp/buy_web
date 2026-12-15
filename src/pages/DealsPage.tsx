@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Percent, Clock, ShoppingCart, Zap, Gift, Tag, ArrowRight, Star, Package } from 'lucide-react'
-import { productsService, Product } from '../lib/api/productsService'
+import { productsService, Product, isProductAvailableForClient } from '../lib/api/productsService'
 import { formatPrice } from '@/lib/utils'
 
 
@@ -80,8 +80,8 @@ export function DealsPage() {
         allProducts = response.data as Product[]
       }
       
-      // Filtrer côté client aussi pour vérifier la validité des dates de promo
-      const validPromos = allProducts.filter(hasRealDiscount)
+      // Filtrer côté client aussi pour vérifier la disponibilité et la validité des dates de promo
+      const validPromos = allProducts.filter((p) => isProductAvailableForClient(p) && hasRealDiscount(p))
       setProducts(validPromos)
     } catch (error) {
       console.error('DealsPage error:', error)

@@ -3,11 +3,13 @@ import { Link } from 'react-router-dom'
 import {
   Package, Plus, Search, Edit, Trash2,
   AlertCircle, CheckCircle, XCircle, Loader2,
-  Grid, List, Image as ImageIcon, Eye
+  Grid, List, Image as ImageIcon, Eye, EyeOff,
+  PackageCheck, PackageMinus
 } from 'lucide-react'
-import { productsService, Product } from '../../lib/api/productsService'
+import { productsService, Product, isProductOutOfStock } from '../../lib/api/productsService'
 import { shopsService, Shop } from '../../lib/api/shopsService'
 import { useAuthStore } from '../../stores/authStore'
+import { useToast } from '../../components/Toast'
 import ProductFormModal from '../../components/dashboard/ProductFormModal'
 import ProductPreviewModal from '../../components/dashboard/ProductPreviewModal'
 
@@ -17,17 +19,26 @@ const ProductCard = ({
   onEdit,
   onDelete,
   onPreview,
+  onToggleActive,
+  onToggleStock,
+  busy,
   viewMode
 }: {
   product: Product
   onEdit: () => void
   onDelete: () => void
   onPreview: () => void
+  onToggleActive: () => void
+  onToggleStock: () => void
+  busy: boolean
   viewMode: 'grid' | 'list'
 }) => {
   // Backend returns 'images' but interface uses 'media'
   const mediaArray = (product as any).images || product.media || []
   const primaryImage = mediaArray.find((m: any) => m.is_primary) || mediaArray[0]
+  const isAvailable = product.is_active !== false
+  const isOutOfStock = isProductOutOfStock(product)
+  const stockCount = Number(product.stock ?? 0)
 
   // Construire l'URL de l'image (gérer les chemins relatifs et absolus)
   const getImageUrl = (img?: any) => {
@@ -67,19 +78,40 @@ const ProductCard = ({
           {/* Price - Desktop only */}
           <div className="hidden sm:block text-right">
             <p className="font-bold text-gray-900">{parseFloat(product.base_price).toLocaleString()} XOF</p>
-            <p className="text-sm text-gray-500">Stock: {product.stock || 0}</p>
+            <p className={`text-sm ${isOutOfStock ? 'text-red-600 font-semibold' : 'text-gray-500'}`}>
+              {isOutOfStock ? 'Rupture (0)' : `Stock: ${stockCount}`}
+            </p>
           </div>
 
           {/* Status + Actions */}
-          <div className="flex items-center justify-between sm:justify-end gap-3">
-            <div className="flex items-center gap-2">
-              <span className={`px-3 py-1 rounded-full text-xs font-medium ${product.is_active !== false
-                ? 'bg-emerald-100 text-emerald-700'
-                : 'bg-gray-100 text-gray-600'
-                }`}>
-                {product.is_active !== false ? 'Actif' : 'Inactif'}
-              </span>
-              <span className="sm:hidden text-xs text-gray-500">Stock: {product.stock || 0}</span>
+          <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onToggleActive}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium transition-colors disabled:opacity-50 ${isAvailable
+                  ? 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200'
+                  : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                  }`}
+                title={isAvailable ? 'Rendre indisponible pour les clients' : 'Rendre disponible pour les clients'}
+              >
+                {isAvailable ? <Eye size={13} /> : <EyeOff size={13} />}
+                {isAvailable ? 'Disponible' : 'Indisponible'}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onToggleStock}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium transition-colors disabled:opacity-50 ${isOutOfStock
+                  ? 'bg-red-100 text-red-700 hover:bg-red-200'
+                  : 'bg-amber-50 text-amber-700 hover:bg-amber-100'
+                  }`}
+                title={isOutOfStock ? 'Remettre en stock' : 'Mettre en rupture de stock (0)'}
+              >
+                {isOutOfStock ? <PackageCheck size={13} /> : <PackageMinus size={13} />}
+                {isOutOfStock ? 'Remettre en stock' : 'Rupture'}
+              </button>
             </div>
             <div className="flex items-center gap-1">
               <button
@@ -125,20 +157,20 @@ const ProductCard = ({
 
         {/* Status badges */}
         <div className="absolute top-3 left-3 flex flex-col gap-1.5">
-          <span className={`px-2.5 py-1 rounded-full text-xs font-semibold backdrop-blur-sm ${product.is_active !== false
+          <span className={`px-2.5 py-1 rounded-full text-xs font-semibold backdrop-blur-sm ${isAvailable
             ? 'bg-emerald-500/90 text-white shadow-lg shadow-emerald-500/30'
-            : 'bg-gray-600/90 text-white'
+            : 'bg-gray-700/90 text-white'
             }`}>
-            {product.is_active !== false ? '● Actif' : '○ Inactif'}
+            {isAvailable ? '● Disponible' : '○ Indisponible'}
           </span>
-          {product.is_low_stock && (
+          {!isOutOfStock && product.is_low_stock && (
             <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-500/90 text-white backdrop-blur-sm shadow-lg shadow-amber-500/30">
               ⚠ Stock bas
             </span>
           )}
-          {(product.stock || 0) === 0 && (
+          {isOutOfStock && (
             <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-red-500/90 text-white backdrop-blur-sm shadow-lg shadow-red-500/30">
-              ✕ Rupture
+              ✕ Rupture de stock
             </span>
           )}
         </div>
@@ -178,14 +210,44 @@ const ProductCard = ({
           <p className="text-lg font-black text-emerald-600">
             {parseFloat(product.base_price).toLocaleString()} <span className="text-xs font-normal text-gray-400">XOF</span>
           </p>
-          <p className={`text-xs font-semibold px-2 py-1 rounded-full ${(product.stock || 0) === 0
+          <p className={`text-xs font-semibold px-2 py-1 rounded-full ${isOutOfStock
             ? 'bg-red-100 text-red-600'
-            : (product.stock || 0) <= (product.low_stock_threshold || 10)
+            : stockCount <= (product.low_stock_threshold || 10)
               ? 'bg-amber-100 text-amber-600'
               : 'bg-gray-100 text-gray-600'
             }`}>
-            {product.stock || 0} unités
+            {isOutOfStock ? 'Rupture (0)' : `${stockCount} unités`}
           </p>
+        </div>
+
+        {/* Quick actions: Disponibilité & Rupture de stock */}
+        <div className="grid grid-cols-2 gap-2 mt-3 pt-3 border-t border-gray-100">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onToggleActive}
+            className={`flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium transition-colors disabled:opacity-50 ${isAvailable
+              ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+              : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+              }`}
+            title={isAvailable ? 'Rendre indisponible pour les clients' : 'Rendre disponible pour les clients'}
+          >
+            {isAvailable ? <Eye size={13} /> : <EyeOff size={13} />}
+            {isAvailable ? 'Disponible' : 'Indisponible'}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onToggleStock}
+            className={`flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium transition-colors disabled:opacity-50 ${isOutOfStock
+              ? 'bg-red-100 text-red-700 hover:bg-red-200'
+              : 'bg-amber-50 text-amber-700 hover:bg-amber-100'
+              }`}
+            title={isOutOfStock ? 'Remettre en stock (10)' : 'Mettre en rupture de stock (0)'}
+          >
+            {isOutOfStock ? <PackageCheck size={13} /> : <PackageMinus size={13} />}
+            {isOutOfStock ? 'En stock' : 'Rupture (0)'}
+          </button>
         </div>
       </div>
     </div>
@@ -279,12 +341,13 @@ const DeleteConfirmModal = ({
 
 const ProductsPage: React.FC = () => {
   const { user } = useAuthStore()
+  const { showToast } = useToast()
   const [products, setProducts] = useState<Product[]>([])
   const [loading, setLoading] = useState(true)
   const [store, setStore] = useState<Shop | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid')
-  const [filterStatus, setFilterStatus] = useState<'all' | 'active' | 'inactive'>('all')
+  const [filterStatus, setFilterStatus] = useState<'all' | 'active' | 'inactive' | 'out_of_stock'>('all')
   const [currentPage, setCurrentPage] = useState(1)
   const [totalCount, setTotalCount] = useState(0)
   const pageSize = 50
@@ -296,6 +359,7 @@ const ProductsPage: React.FC = () => {
   const [editingProduct, setEditingProduct] = useState<Product | null>(null)
   const [deletingProduct, setDeletingProduct] = useState<Product | null>(null)
   const [deleteLoading, setDeleteLoading] = useState(false)
+  const [updatingProductId, setUpdatingProductId] = useState<number | null>(null)
 
   // Messages
   const [message, setMessage] = useState<{ type: 'success' | 'error', text: string } | null>(null)
@@ -385,26 +449,94 @@ const ProductsPage: React.FC = () => {
         throw new Error(response.error)
       }
 
-      setProducts(prev => prev.filter(p => p.id !== deletingProduct.id))
-      setMessage({ type: 'success', text: 'Produit supprimé avec succès' })
+      const wasArchived = Boolean(response.data?.archived)
+      if (wasArchived) {
+        setProducts(prev => prev.map(p => (p.id === deletingProduct.id ? { ...p, is_active: false } : p)))
+        const infoText = response.data?.message || 'Produit archivé (désactivé pour les clients car lié à des commandes existantes).'
+        setMessage({ type: 'success', text: infoText })
+        showToast(infoText, 'info')
+      } else {
+        setProducts(prev => prev.filter(p => p.id !== deletingProduct.id))
+        setTotalCount(prev => Math.max(0, prev - 1))
+        const successText = response.data?.message || 'Produit supprimé avec succès'
+        setMessage({ type: 'success', text: successText })
+        showToast(successText, 'success')
+      }
       setDeletingProduct(null)
     } catch (error: any) {
-      setMessage({ type: 'error', text: error.message || 'Erreur lors de la suppression' })
+      const errText = error.message || 'Erreur lors de la suppression'
+      setMessage({ type: 'error', text: errText })
+      showToast(errText, 'error')
     } finally {
       setDeleteLoading(false)
     }
   }
 
+  const handleToggleActive = async (product: Product) => {
+    const nextActive = product.is_active === false
+    try {
+      setUpdatingProductId(product.id)
+      const response = await productsService.updateProduct(product.id, { is_active: nextActive })
+      if (response.error) {
+        throw new Error(response.error)
+      }
+      setProducts(prev => prev.map(p => (p.id === product.id ? { ...p, is_active: nextActive } : p)))
+      const text = nextActive
+        ? `"${product.name}" est maintenant disponible pour les clients`
+        : `"${product.name}" est maintenant indisponible pour les clients`
+      setMessage({ type: 'success', text })
+      showToast(text, 'success')
+    } catch (error: any) {
+      const errText = error.message || 'Erreur lors du changement de disponibilité'
+      setMessage({ type: 'error', text: errText })
+      showToast(errText, 'error')
+    } finally {
+      setUpdatingProductId(null)
+    }
+  }
+
+  const handleToggleStock = async (product: Product) => {
+    const currentlyOut = isProductOutOfStock(product)
+    const nextStock = currentlyOut ? 10 : 0
+    try {
+      setUpdatingProductId(product.id)
+      const response = await productsService.updateProduct(product.id, {
+        stock: nextStock,
+        track_inventory: true,
+      })
+      if (response.error) {
+        throw new Error(response.error)
+      }
+      setProducts(prev =>
+        prev.map(p =>
+          p.id === product.id
+            ? { ...p, stock: nextStock, track_inventory: true, is_in_stock: nextStock > 0 }
+            : p
+        )
+      )
+      const text = nextStock === 0
+        ? `"${product.name}" mis en rupture de stock (0)`
+        : `"${product.name}" remis en stock (${nextStock} unités)`
+      setMessage({ type: 'success', text })
+      showToast(text, 'success')
+    } catch (error: any) {
+      const errText = error.message || 'Erreur lors de la mise à jour du stock'
+      setMessage({ type: 'error', text: errText })
+      showToast(errText, 'error')
+    } finally {
+      setUpdatingProductId(null)
+    }
+  }
+
   const handleFormSuccess = () => {
-    // Fermer le modal d'abord pour éviter les re-renders
+    const wasEditing = Boolean(editingProduct)
     setIsFormModalOpen(false)
     setEditingProduct(null)
-    
-    // Recharger les données après un court délai
-    setTimeout(() => {
-      loadData()
-      setMessage({ type: 'success', text: editingProduct ? 'Produit mis à jour!' : 'Produit créé!' })
-    }, 300)
+
+    const text = wasEditing ? 'Produit mis à jour avec succès' : 'Produit créé avec succès'
+    setMessage({ type: 'success', text })
+    showToast(text, 'success')
+    loadData()
   }
 
   // Filter products
@@ -413,6 +545,7 @@ const ProductsPage: React.FC = () => {
     const matchesStatus = filterStatus === 'all'
       || (filterStatus === 'active' && product.is_active !== false)
       || (filterStatus === 'inactive' && product.is_active === false)
+      || (filterStatus === 'out_of_stock' && isProductOutOfStock(product))
     return matchesSearch && matchesStatus
   })
 
@@ -535,11 +668,12 @@ const ProductsPage: React.FC = () => {
             </div>
 
             {/* Status filter */}
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {[
                 { id: 'all', label: 'Tous' },
-                { id: 'active', label: 'Actifs' },
-                { id: 'inactive', label: 'Inactifs' },
+                { id: 'active', label: 'Disponibles' },
+                { id: 'inactive', label: 'Indisponibles' },
+                { id: 'out_of_stock', label: 'Rupture' },
               ].map((filter) => (
                 <button
                   key={filter.id}
@@ -596,9 +730,12 @@ const ProductsPage: React.FC = () => {
               key={product.id}
               product={product}
               viewMode={viewMode}
+              busy={updatingProductId === product.id}
               onPreview={() => handlePreviewProduct(product)}
               onEdit={() => handleEditProduct(product)}
               onDelete={() => setDeletingProduct(product)}
+              onToggleActive={() => handleToggleActive(product)}
+              onToggleStock={() => handleToggleStock(product)}
             />
           ))}
         </div>
@@ -645,7 +782,7 @@ const ProductsPage: React.FC = () => {
           setIsFormModalOpen(false)
           setEditingProduct(null)
         }}
-        onSuccess={loadData}
+        onSuccess={handleFormSuccess}
         product={editingProduct}
       />
 

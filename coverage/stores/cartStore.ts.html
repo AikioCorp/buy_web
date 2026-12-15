@@ -23,16 +23,16 @@
         <div class='clearfix'>
             
             <div class='fl pad1y space-right2'>
-                <span class="strong">89.67% </span>
+                <span class="strong">89% </span>
                 <span class="quiet">Statements</span>
-                <span class='fraction'>165/184</span>
+                <span class='fraction'>170/191</span>
             </div>
         
             
             <div class='fl pad1y space-right2'>
-                <span class="strong">70.93% </span>
+                <span class="strong">67.77% </span>
                 <span class="quiet">Branches</span>
-                <span class='fraction'>61/86</span>
+                <span class='fraction'>61/90</span>
             </div>
         
             
@@ -44,9 +44,9 @@
         
             
             <div class='fl pad1y space-right2'>
-                <span class="strong">89.67% </span>
+                <span class="strong">89% </span>
                 <span class="quiet">Lines</span>
-                <span class='fraction'>165/184</span>
+                <span class='fraction'>170/191</span>
             </div>
         
             
@@ -308,7 +308,16 @@
 <a name='L243'></a><a href='#L243'>243</a>
 <a name='L244'></a><a href='#L244'>244</a>
 <a name='L245'></a><a href='#L245'>245</a>
-<a name='L246'></a><a href='#L246'>246</a></td><td class="line-coverage quiet"><span class="cline-any cline-yes">1x</span>
+<a name='L246'></a><a href='#L246'>246</a>
+<a name='L247'></a><a href='#L247'>247</a>
+<a name='L248'></a><a href='#L248'>248</a>
+<a name='L249'></a><a href='#L249'>249</a>
+<a name='L250'></a><a href='#L250'>250</a>
+<a name='L251'></a><a href='#L251'>251</a>
+<a name='L252'></a><a href='#L252'>252</a>
+<a name='L253'></a><a href='#L253'>253</a>
+<a name='L254'></a><a href='#L254'>254</a></td><td class="line-coverage quiet"><span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
@@ -323,9 +332,9 @@
 <span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-yes">1x</span>
-<span class="cline-any cline-yes">1151x</span>
-<span class="cline-any cline-yes">767x</span>
-<span class="cline-any cline-yes">767x</span>
+<span class="cline-any cline-yes">1154x</span>
+<span class="cline-any cline-yes">770x</span>
+<span class="cline-any cline-yes">770x</span>
 <span class="cline-any cline-yes">384x</span>
 <span class="cline-any cline-yes">384x</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
@@ -334,10 +343,10 @@
 <span class="cline-any cline-yes">258x</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-yes">1x</span>
-<span class="cline-any cline-yes">671x</span>
-<span class="cline-any cline-yes">671x</span>
-<span class="cline-any cline-yes">442x</span>
-<span class="cline-any cline-yes">442x</span>
+<span class="cline-any cline-yes">674x</span>
+<span class="cline-any cline-yes">674x</span>
+<span class="cline-any cline-yes">445x</span>
+<span class="cline-any cline-yes">445x</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-yes">1x</span>
 <span class="cline-any cline-yes">117x</span>
@@ -466,6 +475,13 @@
 <span class="cline-any cline-yes">4x</span>
 <span class="cline-any cline-yes">3x</span>
 <span class="cline-any cline-yes">3x</span>
+<span class="cline-any cline-yes">3x</span>
+<span class="cline-any cline-yes">3x</span>
+<span class="cline-any cline-yes">3x</span>
+<span class="cline-any cline-yes">3x</span>
+<span class="cline-any cline-yes">3x</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
 <span class="cline-any cline-yes">3x</span>
 <span class="cline-any cline-yes">3x</span>
 <span class="cline-any cline-yes">3x</span>
@@ -560,6 +576,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { Product, ProductVariant } from '../lib/api';
+import { isProductAvailableForClient, isProductOutOfStock } from '../lib/api/productsService';
 &nbsp;
 export interface CartItem {
   product: Product;
@@ -710,7 +727,14 @@ export const useCartStore = create&lt;CartState&gt;()(
 &nbsp;
       addItem: (product: Product, quantity: number = 1, variantId?: number) =&gt; {
         if (!Number.isSafeInteger(quantity) || quantity &lt;= 0) <span class="branch-0 cbranch-no" title="branch not covered" >return;</span>
+        if (!isProductAvailableForClient(product)) <span class="branch-0 cbranch-no" title="branch not covered" >return;</span>
         const normalizedVariantId = normalizeVariantId(variantId);
+        if (normalizedVariantId) {
+          const variant = findProductVariant(product, normalizedVariantId);
+          if (variant &amp;&amp; (variant.is_active === false || Number(variant.<span class="branch-0 cbranch-no" title="branch not covered" >stock ?? 0)</span> &lt;= 0)) <span class="branch-0 cbranch-no" title="branch not covered" >return;</span>
+<span class="branch-0 cbranch-no" title="branch not covered" >        } else if (isProductOutOfStock(product)) {</span>
+<span class="cstat-no" title="statement not covered" >          return;</span>
+<span class="cstat-no" title="statement not covered" >        }</span>
         const targetKey = getCartItemKey(product.id, normalizedVariantId);
         const items = normalizeCartItems(get().items);
         const existingItem = items.find((item) =&gt; getCartItemKey(item.product.id, item.variant_id) === targetKey);
@@ -805,7 +829,7 @@ export const useCartStore = create&lt;CartState&gt;()(
             <div class='footer quiet pad2 space-top1 center small'>
                 Code coverage generated by
                 <a href="https://istanbul.js.org/" target="_blank" rel="noopener noreferrer">istanbul</a>
-                at 2026-12-15T12:56:06.378Z
+                at 2026-12-15T15:08:02.469Z
             </div>
         <script src="../prettify.js"></script>
         <script>

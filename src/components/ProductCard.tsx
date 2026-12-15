@@ -5,8 +5,9 @@ import { useCartStore } from '@/store/cartStore'
 import { useFavoritesStore } from '@/store/favoritesStore'
 import { useToast } from '@/components/Toast'
 import { useSmartNavigation } from '@/hooks/useSmartNavigation'
-import { Product } from '@/lib/api/productsService'
+import { Product, isProductAvailableForClient, isProductOutOfStock } from '@/lib/api/productsService'
 import { PromoCountdown } from '@/components/PromoCountdown'
+import { IS_CHRISTMAS_THEME } from '@/config/seasonalTheme'
 
 interface ProductCardProps {
   product: Product | any
@@ -41,6 +42,12 @@ export function ProductCard({ product, showDiscount = false, dark = false }: Pro
   const { navigateWithScroll } = useSmartNavigation()
   
   const isLiked = isFavorite(product.id)
+  const isAvailable = isProductAvailableForClient(product)
+  const outOfStock = isProductOutOfStock(product)
+
+  if (!isAvailable) {
+    return null
+  }
 
   const basePrice = parseFloat(product.base_price) || 0
   const promoPrice = parseFloat(product.promo_price) || 0
@@ -69,6 +76,14 @@ export function ProductCard({ product, showDiscount = false, dark = false }: Pro
   const handleAddToCart = (e: React.MouseEvent) => {
     e.preventDefault()
     e.stopPropagation()
+    if (!isAvailable) {
+      showToast('Ce produit est actuellement indisponible.', 'error')
+      return
+    }
+    if (outOfStock) {
+      showToast('Ce produit est en rupture de stock.', 'error')
+      return
+    }
     if (Array.isArray(product.variants) && product.variants.length > 0) {
       showToast('Veuillez choisir une variante sur la fiche produit.', 'info')
       navigateWithScroll(`/products/${product.slug || product.id}`)
@@ -111,12 +126,23 @@ export function ProductCard({ product, showDiscount = false, dark = false }: Pro
           className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
         />
         
-        {/* Discount Badge - Afficher si vraie promo */}
-        {hasPromo && (
-          <div className="absolute top-2 left-2 bg-red-500 text-white text-xs font-bold px-2 py-1 rounded-full">
-            -{discount}%
-          </div>
-        )}
+        {/* Badges - Promo & Rupture de stock */}
+        <div className="absolute top-2 left-2 flex flex-col gap-1 z-10">
+          {outOfStock && (
+            <div className="bg-red-600 text-white text-xs font-bold px-2.5 py-1 rounded-full shadow">
+              Rupture de stock
+            </div>
+          )}
+          {hasPromo && !outOfStock && (
+            <div
+              className={`${
+                IS_CHRISTMAS_THEME ? 'bg-[#c81e2b] ring-1 ring-[#f4d35e]/80' : 'bg-red-500'
+              } text-white text-xs font-bold px-2 py-1 rounded-full`}
+            >
+              -{discount}%
+            </div>
+          )}
+        </div>
 
         {/* Action Buttons */}
         <div className={`absolute top-2 right-2 flex flex-col gap-2 transition-all duration-300 ${isHovered ? 'opacity-100 translate-x-0' : 'opacity-0 translate-x-4'}`}>
@@ -131,12 +157,14 @@ export function ProductCard({ product, showDiscount = false, dark = false }: Pro
             <Heart className={`w-4 h-4 ${isLiked ? 'fill-current' : ''}`} />
           </button>
           
-          <button
-            onClick={handleAddToCart}
-            className="w-9 h-9 rounded-full bg-white text-gray-600 hover:bg-green-500 hover:text-white flex items-center justify-center shadow-lg transition-all"
-          >
-            <ShoppingCart className="w-4 h-4" />
-          </button>
+          {!outOfStock && (
+            <button
+              onClick={handleAddToCart}
+              className="w-9 h-9 rounded-full bg-white text-gray-600 hover:bg-green-500 hover:text-white flex items-center justify-center shadow-lg transition-all"
+            >
+              <ShoppingCart className="w-4 h-4" />
+            </button>
+          )}
           
           <button
             onClick={handleQuickView}
@@ -147,13 +175,18 @@ export function ProductCard({ product, showDiscount = false, dark = false }: Pro
         </div>
 
         {/* Quick Add Button */}
-        <div className={`absolute bottom-0 left-0 right-0 transition-all duration-300 ${isHovered ? 'translate-y-0 opacity-100' : 'translate-y-full opacity-0'}`}>
+        <div className={`absolute bottom-0 left-0 right-0 transition-all duration-300 ${isHovered || outOfStock ? 'translate-y-0 opacity-100' : 'translate-y-full opacity-0'}`}>
           <button
             onClick={handleAddToCart}
-            className="w-full bg-[#0f4c2b] text-white py-3 font-semibold hover:bg-[#1a5f3a] transition-colors flex items-center justify-center gap-2"
+            disabled={outOfStock}
+            className={`w-full py-3 font-semibold transition-colors flex items-center justify-center gap-2 ${
+              outOfStock
+                ? 'bg-gray-600/90 text-white cursor-not-allowed'
+                : 'bg-[#0f4c2b] text-white hover:bg-[#1a5f3a]'
+            }`}
           >
             <ShoppingCart className="w-4 h-4" />
-            Ajouter au panier
+            {outOfStock ? 'Rupture de stock' : 'Ajouter au panier'}
           </button>
         </div>
       </div>

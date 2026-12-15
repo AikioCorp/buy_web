@@ -9,6 +9,10 @@ import { shopsService } from '../lib/api/shopsService'
 import { categoriesService } from '../lib/api/categoriesService'
 import { productsService } from '../lib/api/productsService'
 import { formatAmount } from '@/lib/utils'
+import { IS_CHRISTMAS_THEME } from '../config/seasonalTheme'
+import { BuyMoreLogo } from './BuyMoreLogo'
+import { ChristmasSnow } from './ChristmasSnow'
+import { ChristmasGarland } from './ChristmasGarland'
 
 interface ShopItem {
   id: number
@@ -77,44 +81,91 @@ export function Navbar() {
   const { getItemCount } = useCartStore()
   const { getFavoritesCount } = useFavoritesStore()
 
-  const promos = [
-    {
-      id: 1,
-      emoji: "🚚",
-      title: "LIVRAISON GRATUITE",
-      subtitle: "Sur toutes les commandes de plus de 50 000 FCFA",
-      bgColor: "from-red-600 via-red-500 to-red-600",
-      buttonText: "Profiter maintenant",
-      link: "/deals"
-    },
-    {
-      id: 2,
-      emoji: "⚡",
-      title: "FLASH SALE -70%",
-      subtitle: "Réduction massive sur l'électronique - Offre limitée !",
-      bgColor: "from-orange-600 via-orange-500 to-orange-600",
-      buttonText: "J'en profite",
-      link: "/deals"
-    },
-    {
-      id: 3,
-      emoji: "🎁",
-      title: "BIENVENUE -15%",
-      subtitle: "Nouveaux clients : Code promo BIENVENUE à la caisse",
-      bgColor: "from-purple-600 via-purple-500 to-purple-600",
-      buttonText: "S'inscrire",
-      link: "/register"
-    },
-    {
-      id: 4,
-      emoji: "🔥",
-      title: "OFFRE DU JOUR",
-      subtitle: "Smartphones dernière génération à prix cassés !",
-      bgColor: "from-blue-600 via-blue-500 to-blue-600",
-      buttonText: "Découvrir",
-      link: "/deals"
-    }
-  ]
+  const promos = IS_CHRISTMAS_THEME
+    ? [
+        {
+          id: 0,
+          emoji: '🎄',
+          title: 'SPÉCIAL NOËL BUY MORE',
+          subtitle: 'Idées cadeaux et offres festives pour célébrer les fêtes de fin d’année !',
+          bgColor: 'from-[#7f1119] via-[#b91c28] to-[#7f1119]',
+          ctaStyle: 'bg-[#f4d35e] text-[#0f4c2b] hover:bg-[#fae082]',
+          buttonText: 'Découvrir',
+          link: '/deals',
+        },
+        {
+          id: 1,
+          emoji: '🚚',
+          title: 'LIVRAISON GRATUITE',
+          subtitle: 'Sur toutes les commandes de plus de 50 000 FCFA',
+          bgColor: 'from-[#0b3b22] via-[#14532d] to-[#0b3b22]',
+          ctaStyle: 'bg-white text-[#0f4c2b] hover:bg-[#f4d35e]',
+          buttonText: 'En profiter',
+          link: '/deals',
+        },
+        {
+          id: 2,
+          emoji: '✨',
+          title: 'FLASH SALE DE NOËL -70%',
+          subtitle: "Réduction massive sur l'électronique et les cadeaux - Offre limitée !",
+          bgColor: 'from-[#7f1119] via-[#b91c28] to-[#7f1119]',
+          ctaStyle: 'bg-[#f4d35e] text-[#0f4c2b] hover:bg-[#fae082]',
+          buttonText: "J'en profite",
+          link: '/deals',
+        },
+        {
+          id: 3,
+          emoji: '🎁',
+          title: 'BIENVENUE -15%',
+          subtitle: 'Nouveaux clients : Code promo BIENVENUE à la caisse',
+          bgColor: 'from-[#0b3b22] via-[#14532d] to-[#0b3b22]',
+          ctaStyle: 'bg-white text-[#0f4c2b] hover:bg-[#f4d35e]',
+          buttonText: "S'inscrire",
+          link: '/register',
+        },
+      ]
+    : [
+        {
+          id: 1,
+          emoji: '🚚',
+          title: 'LIVRAISON GRATUITE',
+          subtitle: 'Sur toutes les commandes de plus de 50 000 FCFA',
+          bgColor: 'from-red-600 via-red-500 to-red-600',
+          ctaStyle: 'bg-white text-gray-900 hover:bg-yellow-300',
+          buttonText: 'Profiter',
+          link: '/deals',
+        },
+        {
+          id: 2,
+          emoji: '⚡',
+          title: 'FLASH SALE -70%',
+          subtitle: "Réduction massive sur l'électronique - Offre limitée !",
+          bgColor: 'from-orange-600 via-orange-500 to-orange-600',
+          ctaStyle: 'bg-white text-gray-900 hover:bg-yellow-300',
+          buttonText: "J'en profite",
+          link: '/deals',
+        },
+        {
+          id: 3,
+          emoji: '🎁',
+          title: 'BIENVENUE -15%',
+          subtitle: 'Nouveaux clients : Code promo BIENVENUE à la caisse',
+          bgColor: 'from-purple-600 via-purple-500 to-purple-600',
+          ctaStyle: 'bg-white text-gray-900 hover:bg-yellow-300',
+          buttonText: "S'inscrire",
+          link: '/register',
+        },
+        {
+          id: 4,
+          emoji: '🔥',
+          title: 'OFFRE DU JOUR',
+          subtitle: 'Smartphones dernière génération à prix cassés !',
+          bgColor: 'from-blue-600 via-blue-500 to-blue-600',
+          ctaStyle: 'bg-white text-gray-900 hover:bg-yellow-300',
+          buttonText: 'Découvrir',
+          link: '/deals',
+        },
+      ]
 
   const popularSearches = [
     'iPhone 15',
@@ -322,7 +373,7 @@ export function Navbar() {
 
           {/* Logo centré */}
           <Link to="/" className="absolute left-1/2 top-1/2 transform -translate-x-1/2 -translate-y-1/2">
-            <img src="/logo.svg" alt="Buy More" className="h-8 w-auto" />
+            <BuyMoreLogo className="h-8 w-auto" />
           </Link>
 
           {/* Icônes droite */}
@@ -350,6 +401,8 @@ export function Navbar() {
             </Link>
           </div>
         </div>
+        {IS_CHRISTMAS_THEME && <div className="christmas-accent-bar w-full" />}
+        {IS_CHRISTMAS_THEME && (!isHomePage || isScrolled) && <ChristmasGarland />}
       </div>
 
       {/* Menu mobile déroulant pour le header compact - Design simplifié et élégant */}
@@ -640,11 +693,12 @@ export function Navbar() {
       {/* Navbar compacte sticky - Toujours visible sauf sur homepage (où elle apparaît au scroll) */}
       <div className={`hidden md:block fixed top-0 left-0 right-0 z-[100] bg-[#0f4c2b] shadow-lg transition-transform duration-300 ${!isHomePage || isScrolled ? 'translate-y-0' : '-translate-y-full'
         }`}>
-        <div className="container mx-auto px-4 py-3">
+        <ChristmasSnow />
+        <div className="container mx-auto px-4 py-3 relative z-10">
           <div className="flex items-center gap-4">
             {/* Logo compact */}
             <Link to="/" className="flex-shrink-0">
-              <img src="/logo.svg" alt="Buy More" className="h-10 w-auto" />
+              <BuyMoreLogo className="h-10 w-auto" />
             </Link>
 
             {/* Barre de recherche compacte */}
@@ -883,59 +937,58 @@ export function Navbar() {
             </div>
           </div>
         </div>
+        {IS_CHRISTMAS_THEME && <div className="christmas-accent-bar w-full relative z-10" />}
+        {IS_CHRISTMAS_THEME && (!isHomePage || isScrolled) && <ChristmasGarland />}
       </div>
 
       {/* Navbar principale - Affichée uniquement sur la homepage, masquée lors du scroll */}
       {isHomePage && (
         <nav className={`bg-[#0f4c2b] text-white sticky top-0 z-50 shadow-lg transition-opacity duration-300 ${isScrolled ? 'opacity-0 pointer-events-none' : 'opacity-100'
           }`}>
-          {/* Barre de publicité animée avec slider - Design impactant */}
-          <div className={`bg-gradient-to-r ${currentPromo.bgColor} text-white py-4 overflow-hidden transition-all duration-700 relative`}>
-            {/* Effet de brillance animé */}
-            <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/10 to-transparent animate-shimmer"></div>
-
+          <ChristmasSnow />
+          {/* Barre d'annonce fine sur 1 seule ligne */}
+          <div
+            className={`bg-gradient-to-r ${currentPromo.bgColor} text-white min-h-[36px] md:h-10 flex items-center overflow-hidden transition-all duration-700 relative z-10 ${
+              IS_CHRISTMAS_THEME ? 'border-b border-[#f4d35e]/30' : ''
+            }`}
+          >
             <div className="container mx-auto px-4 relative z-10">
-              <div className="flex items-center justify-between gap-4">
-                {/* Contenu principal avec émoji animé */}
-                <div className="flex items-center gap-4 flex-1">
-                  {/* Émoji animé grand format */}
-                  <div className="text-5xl md:text-6xl animate-bounce-slow hidden sm:block">
+              <div className="flex items-center justify-between gap-3">
+                {/* Contenu sur une seule ligne */}
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  <span className="text-sm md:text-base flex-shrink-0" aria-hidden="true">
                     {currentPromo.emoji}
-                  </div>
-
-                  {/* Textes en gros caractères */}
-                  <div className="flex-1">
-                    <div className="flex items-center gap-3">
-                      <span className="sm:hidden text-3xl animate-pulse">{currentPromo.emoji}</span>
-                      <h2 className="text-xl md:text-3xl font-black uppercase tracking-tight leading-tight animate-slide-in">
-                        {currentPromo.title}
-                      </h2>
-                    </div>
-                    <p className="text-xs md:text-base font-medium mt-1 text-white/90 hidden md:block">
-                      {currentPromo.subtitle}
-                    </p>
-                  </div>
+                  </span>
+                  <span className="text-xs md:text-sm font-bold uppercase tracking-wide whitespace-nowrap">
+                    {currentPromo.title}
+                  </span>
+                  <span className="hidden md:inline text-white/50" aria-hidden="true">
+                    •
+                  </span>
+                  <span className="hidden md:inline text-xs text-white/90 truncate">
+                    {currentPromo.subtitle}
+                  </span>
                 </div>
 
-                {/* CTA et indicateurs */}
-                <div className="flex items-center gap-4">
+                {/* CTA compact + indicateurs fins */}
+                <div className="flex items-center gap-3 flex-shrink-0">
                   <Link
                     to={currentPromo.link}
-                    className="text-sm md:text-base font-bold bg-white text-gray-900 px-6 py-2.5 md:px-8 md:py-3 rounded-full hover:scale-105 hover:shadow-2xl transition-all duration-300 whitespace-nowrap animate-pulse-slow"
+                    className={`text-[11px] md:text-xs font-bold px-3 py-1 rounded-full transition-colors whitespace-nowrap shadow-sm ${currentPromo.ctaStyle}`}
                   >
                     {currentPromo.buttonText} →
                   </Link>
 
-                  {/* Indicateurs de pagination */}
-                  <div className="hidden lg:flex items-center gap-2">
+                  <div className="hidden lg:flex items-center gap-1.5">
                     {promos.map((_, index) => (
                       <button
                         key={index}
                         onClick={() => setCurrentPromoIndex(index)}
-                        className={`h-2 rounded-full transition-all duration-300 ${index === currentPromoIndex
-                          ? 'bg-white w-8 shadow-lg'
-                          : 'bg-white/40 w-2 hover:bg-white/70 hover:w-4'
-                          }`}
+                        className={`h-1.5 rounded-full transition-all duration-300 ${
+                          index === currentPromoIndex
+                            ? 'bg-white w-5'
+                            : 'bg-white/40 w-1.5 hover:bg-white/70'
+                        }`}
                         aria-label={`Aller à la promotion ${index + 1}`}
                       />
                     ))}
@@ -945,11 +998,11 @@ export function Navbar() {
             </div>
           </div>
 
-          <div className="container mx-auto px-4">
+          <div className="container mx-auto px-4 relative z-10">
             {/* Ligne 1: Logo centré */}
             <div className="flex items-center justify-center py-6">
               <Link to="/" className="inline-flex items-center">
-                <img src="/logo.svg" alt="Buy More" className="h-24 w-auto" />
+                <BuyMoreLogo className="h-24 w-auto" />
               </Link>
             </div>
 
@@ -1433,6 +1486,8 @@ export function Navbar() {
               </div>
             </div>
           )}
+          {IS_CHRISTMAS_THEME && <div className="christmas-accent-bar w-full relative z-10" />}
+          {IS_CHRISTMAS_THEME && <ChristmasGarland />}
         </nav>
       )}
     </>

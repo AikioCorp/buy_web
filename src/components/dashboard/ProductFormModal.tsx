@@ -4,8 +4,16 @@ import {
   AlertCircle, CheckCircle, DollarSign, Package, Tag, Info, Layers, Box, Save,
   Truck, Shield, RefreshCw, Check, Settings, Search
 } from 'lucide-react'
-import { productsService, Product, CreateProductData, Category } from '../../lib/api/productsService'
+import {
+  productsService,
+  Product,
+  CreateProductData,
+  Category,
+  parseNonNegativeInt,
+  sanitizePromoDate
+} from '../../lib/api/productsService'
 import { categoriesService } from '../../lib/api/categoriesService'
+import { useToast } from '../Toast'
 
 interface ProductVariant {
   id?: number
@@ -27,6 +35,7 @@ interface ProductFormModalProps {
 const ProductFormModal: React.FC<ProductFormModalProps> = ({ 
   isOpen, onClose, onSuccess, product 
 }) => {
+  const { showToast } = useToast()
   const [loading, setLoading] = useState(false)
   const [uploadingImages, setUploadingImages] = useState(false)
   const [categories, setCategories] = useState<Category[]>([])
@@ -93,30 +102,57 @@ const ProductFormModal: React.FC<ProductFormModalProps> = ({
       setSuccess(null)
       
       if (product) {
+        const rawStock = product.stock !== undefined && product.stock !== null ? Number(product.stock) : 0
+        const safeStock = Number.isFinite(rawStock) ? Math.max(0, Math.floor(rawStock)) : 0
+        const primaryCatId = product.category?.id || (product as any).category_id || null
+        const extraCatIds: number[] = Array.isArray((product as any).extra_categories)
+          ? (product as any).extra_categories
+              .map((ec: any) => Number(ec.category?.id || ec.category_id))
+              .filter((id: number) => Number.isInteger(id) && id > 0)
+          : []
+        const rawCategoryIds: number[] = Array.isArray((product as any).category_ids)
+          ? (product as any).category_ids
+              .map((id: any) => Number(id))
+              .filter((id: number) => Number.isInteger(id) && id > 0)
+          : []
+        const mergedCategoryIds = Array.from(
+          new Set([
+            ...(primaryCatId && Number.isInteger(Number(primaryCatId)) ? [Number(primaryCatId)] : []),
+            ...rawCategoryIds,
+            ...extraCatIds,
+          ])
+        )
+        const rawPromo = (product as any).promo_price
+        const promoStr = rawPromo !== null && rawPromo !== undefined && String(rawPromo).trim() !== '' && Number(rawPromo) > 0
+          ? String(rawPromo)
+          : ''
+
         setFormData({
           name: product.name || '',
           slug: product.slug || '',
-          sku: '',
+          sku: (product as any).sku || '',
           description: product.description || '',
-          base_price: product.base_price || '',
-          promo_price: (product as any).promo_price || '',
+          base_price: product.base_price !== undefined && product.base_price !== null ? String(product.base_price) : '',
+          promo_price: promoStr,
           promo_start_date: toDatetimeLocal((product as any).promo_start_date),
           promo_end_date: toDatetimeLocal((product as any).promo_end_date),
-          stock: product.stock?.toString() || '0',
-          low_stock_threshold: product.low_stock_threshold?.toString() || '10',
-          category: product.category?.id?.toString() || '',
+          stock: String(safeStock),
+          low_stock_threshold: product.low_stock_threshold !== undefined && product.low_stock_threshold !== null
+            ? String(product.low_stock_threshold)
+            : '10',
+          category: primaryCatId ? String(primaryCatId) : '',
           is_active: product.is_active !== false,
         })
         // Backend returns 'images' but interface uses 'media'
         setExistingImages((product as any).images || product.media || [])
+        setImages([])
+        setImagePreviewUrls([])
         setImagesToDelete([])
         setVariants([])
-        // Catégories multiples
-        const productCatIds = (product as any).category_ids || (product.category?.id ? [product.category.id] : [])
-        setCategoryIds(productCatIds)
-        // Stock
-        setIsInStock((product.stock || 0) > 0)
-        setShowStockInput(product.track_inventory === true)
+        setCategoryIds(mergedCategoryIds)
+        // Stock: si stock === 0, afficher clairement en rupture
+        setIsInStock(safeStock > 0)
+        setShowStockInput(product.track_inventory === true || safeStock === 0)
         // SEO
         setSeoData({
           meta_title: (product as any).meta_title || '',
@@ -296,30 +332,59 @@ const ProductFormModal: React.FC<ProductFormModalProps> = ({
   }
 
   const validateForm = (): boolean => {
+    const fail = (msg: string, tab: 'general' | 'variants' = 'general') => {
+      setError(msg)
+      setActiveTab(tab)
+      showToast(msg, 'error')
+      return false
+    }
+
     if (!formData.name.trim()) {
-      setError('Le nom du produit est requis')
-      return false
+      return fail('Le nom du produit est requis')
     }
-    if (!formData.base_price || parseFloat(formData.base_price) <= 0) {
-      setError('Le prix doit être supérieur à 0')
-      return false
+    const basePriceNum = Number(formData.base_price)
+    if (!formData.base_price || !Number.isFinite(basePriceNum) || basePriceNum <= 0) {
+      return fail('Le prix de base doit être supérieur à 0')
     }
-    if (categoryIds.length === 0 && !formData.category) {
-      setError('Veuillez sélectionner au moins une catégorie')
-      return false
-    }
-    
-    // Validate variant stocks don't exceed total product stock
-    if (variants.length > 0 && showStockInput) {
-      const totalVariantStock = variants.reduce((sum, v) => sum + (v.stock || 0), 0)
-      const productStock = parseInt(formData.stock) || 0
-      
-      if (totalVariantStock > productStock) {
-        setError(`Le stock total des variantes (${totalVariantStock}) ne peut pas dépasser le stock du produit (${productStock})`)
-        return false
+    if (formData.promo_price && formData.promo_price.trim() !== '') {
+      const promoPriceNum = Number(formData.promo_price)
+      if (!Number.isFinite(promoPriceNum) || promoPriceNum <= 0) {
+        return fail('Le prix promo doit être supérieur à 0 (ou laissez le champ vide)')
+      }
+      if (promoPriceNum >= basePriceNum) {
+        return fail(`Le prix promo doit être inférieur au prix normal (${basePriceNum} FCFA)`)
+      }
+      if (formData.promo_start_date && formData.promo_end_date) {
+        const start = new Date(formData.promo_start_date).getTime()
+        const end = new Date(formData.promo_end_date).getTime()
+        if (Number.isFinite(start) && Number.isFinite(end) && end <= start) {
+          return fail('La date de fin de promotion doit être postérieure à la date de début')
+        }
       }
     }
-    
+    if (showStockInput && formData.stock !== '') {
+      const stockNum = Number(formData.stock)
+      if (!Number.isFinite(stockNum) || stockNum < 0) {
+        return fail('Le stock doit être un nombre positif ou égal à 0')
+      }
+    }
+    if (categoryIds.length === 0 && !formData.category) {
+      return fail('Veuillez sélectionner au moins une catégorie')
+    }
+
+    // Validate variant stocks don't exceed total product stock
+    if (variants.length > 0 && showStockInput) {
+      const totalVariantStock = variants.reduce((sum, v) => sum + parseNonNegativeInt(v.stock, 0), 0)
+      const productStock = parseNonNegativeInt(formData.stock, 0)
+
+      if (totalVariantStock > productStock) {
+        return fail(
+          `Le stock total des variantes (${totalVariantStock}) ne peut pas dépasser le stock du produit (${productStock})`,
+          'variants'
+        )
+      }
+    }
+
     return true
   }
 
@@ -332,22 +397,35 @@ const ProductFormModal: React.FC<ProductFormModalProps> = ({
     try {
       setLoading(true)
 
-      // Déterminer le stock basé sur la gestion
-      const stockValue = showStockInput ? (parseInt(formData.stock) || 0) : (isInStock ? 999999 : 0)
-      
-      const productData: CreateProductData & { stock?: number; low_stock_threshold?: number; is_active?: boolean; promo_price?: string; promo_start_date?: string; promo_end_date?: string; track_inventory?: boolean; category_ids?: number[]; meta_title?: string; meta_description?: string; tags?: string[] } = {
-        name: formData.name,
-        slug: formData.slug || generateSlug(formData.name),
-        description: formData.description,
-        base_price: formData.base_price,
-        promo_price: formData.promo_price || undefined,
-        promo_start_date: formData.promo_start_date || undefined,
-        promo_end_date: formData.promo_end_date || undefined,
-        category: categoryIds.length > 0 ? categoryIds[0] : parseInt(formData.category),
-        category_ids: categoryIds.length > 0 ? categoryIds : (formData.category ? [parseInt(formData.category)] : []),
+      // Déterminer le stock sans jamais écraser 0
+      const stockValue = showStockInput
+        ? parseNonNegativeInt(formData.stock, 0)
+        : (isInStock ? 999999 : 0)
+      const trackInventory = showStockInput || stockValue === 0
+
+      const parsedFallbackCat = parseInt(formData.category, 10)
+      const resolvedCategoryIds = categoryIds.length > 0
+        ? categoryIds
+        : (Number.isInteger(parsedFallbackCat) && parsedFallbackCat > 0 ? [parsedFallbackCat] : [])
+      const primaryCategoryId = resolvedCategoryIds[0]
+
+      const hasPromo = formData.promo_price.trim() !== '' && Number(formData.promo_price) > 0
+
+      const productData: CreateProductData = {
+        name: formData.name.trim(),
+        slug: (formData.slug || generateSlug(formData.name)).trim(),
+        sku: formData.sku.trim() || null,
+        description: formData.description || '',
+        base_price: String(Number(formData.base_price)),
+        promo_price: hasPromo ? String(Number(formData.promo_price)) : null,
+        promo_start_date: hasPromo ? sanitizePromoDate(formData.promo_start_date) : null,
+        promo_end_date: hasPromo ? sanitizePromoDate(formData.promo_end_date) : null,
+        category: primaryCategoryId,
+        category_id: primaryCategoryId,
+        category_ids: resolvedCategoryIds,
         stock: stockValue,
-        track_inventory: showStockInput,
-        low_stock_threshold: parseInt(formData.low_stock_threshold) || 10,
+        track_inventory: trackInventory,
+        low_stock_threshold: parseNonNegativeInt(formData.low_stock_threshold, 10),
         is_active: formData.is_active,
         // Product characteristics
         delivery_time: features.delivery_time,
@@ -363,18 +441,16 @@ const ProductFormModal: React.FC<ProductFormModalProps> = ({
       let savedProduct: Product | undefined
 
       if (product) {
-        // Inclure les images à supprimer dans la mise à jour
-        const updateData = {
+        const updateData: Partial<CreateProductData> = {
           ...productData,
-          images_to_delete: imagesToDelete
+          ...(imagesToDelete.length > 0 ? { images_to_delete: imagesToDelete } : {}),
         }
         const response = await productsService.updateProduct(product.id, updateData)
         if (response.error) {
           throw new Error(response.error)
         }
-        savedProduct = response.data
+        savedProduct = response.data || product
         setSuccess('Produit mis à jour avec succès!')
-        // Réinitialiser les images à supprimer après succès
         setImagesToDelete([])
       } else {
         const response = await productsService.createProduct(productData)
@@ -385,20 +461,20 @@ const ProductFormModal: React.FC<ProductFormModalProps> = ({
         setSuccess('Produit créé avec succès!')
       }
 
-      // Upload images - utiliser la même logique que côté admin
+      // Upload images
       if (savedProduct && images.length > 0) {
         setUploadingImages(true)
         try {
           const uploadResult = await productsService.uploadProductImages(savedProduct.id, images)
           if (uploadResult.errors && uploadResult.errors.length > 0) {
-            console.error('Erreurs upload images:', uploadResult.errors)
-            setError(`${uploadResult.errors.length} image(s) n'ont pas pu être uploadées. Vérifiez que votre boutique est approuvée.`)
-          } else {
-            console.log('✅ Images uploadées avec succès:', uploadResult.data?.length)
+            const msg = `${uploadResult.errors.length} image(s) n'ont pas pu être uploadées : ${uploadResult.errors[0]}`
+            setError(msg)
+            showToast(msg, 'error')
           }
         } catch (imgError: any) {
-          console.error('Erreur upload images:', imgError)
-          setError('Erreur lors de l\'upload des images. Vérifiez que votre boutique est approuvée.')
+          const msg = imgError?.message || "Erreur lors de l'upload des images."
+          setError(msg)
+          showToast(msg, 'error')
         }
         setUploadingImages(false)
       }
@@ -406,12 +482,11 @@ const ProductFormModal: React.FC<ProductFormModalProps> = ({
       // Upload variant images and save variants
       if (savedProduct && variants.length > 0) {
         try {
-          // Upload variant images first
           const variantsWithUrls = await Promise.all(
             variants.map(async (variant) => {
               if (variant.imageFile) {
                 try {
-                  const response = await productsService.uploadProductImage(savedProduct.id, variant.imageFile)
+                  const response = await productsService.uploadProductImage(savedProduct!.id, variant.imageFile)
                   return { ...variant, image_url: (response.data as any)?.image_url || (response.data as any)?.file }
                 } catch (err) {
                   console.error('Erreur upload image variante:', err)
@@ -421,20 +496,18 @@ const ProductFormModal: React.FC<ProductFormModalProps> = ({
               return variant
             })
           )
-          
-          // Save variants with image URLs
           await productsService.saveProductVariants(savedProduct.id, variantsWithUrls)
-        } catch (variantError) {
-          console.error('Erreur sauvegarde variantes:', variantError)
+        } catch (variantError: any) {
+          showToast(variantError?.message || 'Erreur lors de la sauvegarde des variantes', 'error')
         }
       }
 
-      // Appeler onSuccess sans délai pour éviter les problèmes de timing
       onSuccess()
-      // Le modal sera fermé par le parent via handleFormSuccess
 
     } catch (err: any) {
-      setError(err.message || 'Une erreur est survenue')
+      const errMsg = err?.message || 'Une erreur est survenue lors de la sauvegarde'
+      setError(errMsg)
+      showToast(errMsg, 'error')
     } finally {
       setLoading(false)
     }
@@ -682,8 +755,13 @@ const ProductFormModal: React.FC<ProductFormModalProps> = ({
                         type="checkbox"
                         checked={isInStock}
                         onChange={(e) => {
-                          setIsInStock(e.target.checked)
-                          if (e.target.checked) setShowStockInput(false)
+                          const checked = e.target.checked
+                          setIsInStock(checked)
+                          if (checked) {
+                            setShowStockInput(false)
+                          } else {
+                            setFormData(prev => ({ ...prev, stock: '0' }))
+                          }
                         }}
                         className="w-5 h-5 rounded border-gray-300 text-emerald-600 focus:ring-emerald-500"
                       />
@@ -854,16 +932,23 @@ const ProductFormModal: React.FC<ProductFormModalProps> = ({
                   />
                 </div>
 
-                {/* Actif */}
+                {/* Disponibilité client */}
                 <div className="md:col-span-2">
-                  <label className="flex items-center gap-3 cursor-pointer">
+                  <label className="flex items-start gap-3 cursor-pointer p-3 border border-gray-200 rounded-xl hover:bg-gray-50 transition-colors">
                     <input
                       type="checkbox"
                       checked={formData.is_active}
                       onChange={(e) => setFormData({ ...formData, is_active: e.target.checked })}
-                      className="w-5 h-5 rounded border-gray-300 text-emerald-600 focus:ring-emerald-500"
+                      className="w-5 h-5 mt-0.5 rounded border-gray-300 text-emerald-600 focus:ring-emerald-500"
                     />
-                    <span className="text-sm font-medium text-gray-700">Produit actif et visible</span>
+                    <div>
+                      <span className="text-sm font-medium text-gray-800 block">
+                        {formData.is_active ? 'Disponible pour les clients (visible en boutique)' : 'Indisponible pour les clients (masqué en boutique)'}
+                      </span>
+                      <span className="text-xs text-gray-500">
+                        Décochez pour masquer temporairement ce produit aux clients sans le supprimer.
+                      </span>
+                    </div>
                   </label>
                 </div>
               </div>
