@@ -10,7 +10,7 @@ import {
 import { Product, productsService, isProductAvailableForClient, isProductOutOfStock } from '../lib/api/productsService'
 import { categoriesService } from '../lib/api/categoriesService'
 import { shopsService, Shop } from '../lib/api/shopsService'
-import { homepageService, HeroSlider, PromoBanner } from '../lib/api/homepageService'
+import { homepageService, HeroSlider, PromoBanner, FeaturedProduct, getActiveFeaturedProducts } from '../lib/api/homepageService'
 import { flashSalesService, ActiveFlashSale } from '../lib/api/flashSalesService'
 import { newsletterService } from '../lib/api/newsletterService'
 import { useCartStore } from '../store/cartStore'
@@ -336,11 +336,13 @@ export function HomePage() {
   const [promoBannersData, setPromoBannersData] = useState<any[]>(defaultPromoBanners)
   const [currentPromoBanner, setCurrentPromoBanner] = useState(0)
   const [featuredTopVentes, setFeaturedTopVentes] = useState<any[]>([])
+  const [featuredNoel, setFeaturedNoel] = useState<FeaturedProduct[]>([])
   const [activeFlashSales, setActiveFlashSales] = useState<ActiveFlashSale[]>([])
   const [apiPromoProducts, setApiPromoProducts] = useState<any[]>([])
 
   const [countdown, setCountdown] = useState({ days: 0, hours: 0, minutes: 0, seconds: 0 })
   const [popularScrollRef, setPopularScrollRef] = useState<HTMLDivElement | null>(null)
+  const [noelScrollRef, setNoelScrollRef] = useState<HTMLDivElement | null>(null)
   const [menScrollRef, setMenScrollRef] = useState<HTMLDivElement | null>(null)
   const [womenScrollRef, setWomenScrollRef] = useState<HTMLDivElement | null>(null)
   const [electronicsScrollRef, setElectronicsScrollRef] = useState<HTMLDivElement | null>(null)
@@ -462,6 +464,9 @@ export function HomePage() {
         if (response.data.featuredProducts) {
           if (response.data.featuredProducts.top_ventes) {
             setFeaturedTopVentes(response.data.featuredProducts.top_ventes)
+          }
+          if (response.data.featuredProducts.noel) {
+            setFeaturedNoel(response.data.featuredProducts.noel)
           }
         }
       }
@@ -1147,6 +1152,12 @@ export function HomePage() {
       .sort((a: any, b: any) => (b.order_count || 0) - (a.order_count || 0))
       .slice(0, MAX_PRODUCTS_PER_SECTION)
   }, [allProducts])
+
+  // Produits actifs de la section dédiée Spécial Noël
+  const christmasProducts = useMemo(
+    () => getActiveFeaturedProducts(featuredNoel).slice(0, MAX_PRODUCTS_PER_SECTION),
+    [featuredNoel]
+  )
   
   // Calculer le pourcentage de réduction réel
   const getDiscountPercent = (product: any) => {
@@ -1629,6 +1640,167 @@ export function HomePage() {
           </div>
         </div>
       </section>
+
+      {/* Rayon dédié Spécial Noël & Idées Cadeaux */}
+      {IS_CHRISTMAS_THEME && christmasProducts.length > 0 && (
+        <section
+          aria-label="Spécial Noël et Idées Cadeaux"
+          className="relative overflow-hidden py-8 md:py-10 bg-gradient-to-r from-[#7f1119] via-[#b91c28] to-[#0f4c2b] border-y-2 border-[#f4d35e]/70"
+        >
+          <ChristmasSnow variant="subtle" />
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-transparent via-[#f4d35e] to-transparent opacity-80" />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1 bg-gradient-to-r from-transparent via-[#f4d35e] to-transparent opacity-80" />
+
+          <div className="container mx-auto px-4 relative z-10">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+              <div className="flex items-center gap-3.5">
+                <div className="w-12 h-12 rounded-2xl bg-[#0f4c2b]/80 border border-[#f4d35e]/60 flex items-center justify-center shadow-lg text-2xl">
+                  🎄
+                </div>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-xl md:text-2xl font-extrabold text-white tracking-tight">
+                      🎄 Spécial Noël &amp; Idées Cadeaux
+                    </h2>
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#f4d35e] text-[#7f1119] shadow-sm">
+                      Sélection Fêtes
+                    </span>
+                  </div>
+                  <p className="text-white/85 text-sm mt-0.5">
+                    Nos meilleures idées cadeaux choisies pour célébrer les fêtes de fin d’année
+                  </p>
+                </div>
+              </div>
+
+              <Link
+                to="/deals?section=noel"
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-[#f4d35e] text-[#0f4c2b] text-sm font-bold hover:bg-[#fae082] transition-colors shadow-md self-start sm:self-auto whitespace-nowrap"
+              >
+                Voir tout <ArrowRight className="w-4 h-4" />
+              </Link>
+            </div>
+
+            <div className="relative group">
+              {christmasProducts.length > 4 && (
+                <>
+                  <button
+                    type="button"
+                    aria-label="Produits Noël précédents"
+                    onClick={() => noelScrollRef?.scrollBy({ left: -320, behavior: 'smooth' })}
+                    className="hidden md:flex absolute left-0 top-1/2 z-20 h-10 w-10 -translate-x-3 -translate-y-1/2 items-center justify-center rounded-full bg-white text-[#7f1119] shadow-lg transition-all hover:bg-[#f4d35e] hover:text-[#0f4c2b] group-hover:translate-x-0 group-hover:opacity-100 opacity-0"
+                  >
+                    <ChevronLeft className="w-5 h-5" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Produits Noël suivants"
+                    onClick={() => noelScrollRef?.scrollBy({ left: 320, behavior: 'smooth' })}
+                    className="hidden md:flex absolute right-0 top-1/2 z-20 h-10 w-10 translate-x-3 -translate-y-1/2 items-center justify-center rounded-full bg-white text-[#7f1119] shadow-lg transition-all hover:bg-[#f4d35e] hover:text-[#0f4c2b] group-hover:translate-x-0 group-hover:opacity-100 opacity-0"
+                  >
+                    <ChevronRight className="w-5 h-5" />
+                  </button>
+                </>
+              )}
+
+              <div
+                ref={setNoelScrollRef}
+                className="-mx-4 flex gap-4 overflow-x-auto px-4 pb-2 scrollbar-hide snap-x snap-mandatory scroll-smooth"
+              >
+                {christmasProducts.map((product: any) => {
+                  const outOfStock = isProductOutOfStock(product)
+                  const bp = Number(product.base_price) || 0
+                  const pp = Number(product.promo_price) || 0
+                  const now = new Date()
+                  const startOk = !product.promo_start_date || now >= new Date(product.promo_start_date)
+                  const endOk = !product.promo_end_date || now <= new Date(product.promo_end_date)
+                  const hasDiscount = pp > 0 && pp < bp && startOk && endOk
+                  const discountPercent = hasDiscount ? Math.round((1 - pp / bp) * 100) : 0
+                  const finalPrice = hasDiscount ? product.promo_price : product.base_price
+                  const imageUrl = getImageUrl(product) || product.media?.[0]?.image_url || product.images?.[0]?.image_url
+
+                  return (
+                    <Link
+                      key={product.id}
+                      to={`/products/${product.slug || product.id}`}
+                      onClick={() => handleProductClick(product)}
+                      className="group/card min-w-[175px] w-[175px] sm:min-w-[210px] sm:w-[210px] md:min-w-[230px] md:w-[230px] flex-shrink-0 snap-start bg-white rounded-xl overflow-hidden border border-[#f4d35e]/40 shadow-md hover:shadow-xl hover:-translate-y-0.5 transition-all duration-300"
+                    >
+                      <div className="relative aspect-square bg-gray-50 overflow-hidden">
+                        {outOfStock ? (
+                          <div className="absolute top-2 left-2 z-10 bg-red-600 text-white text-[11px] font-bold px-2 py-0.5 rounded-md shadow">
+                            Rupture
+                          </div>
+                        ) : hasDiscount ? (
+                          <div className="absolute top-2 left-2 z-10 bg-red-600 text-white text-[11px] font-bold px-2 py-0.5 rounded-md shadow">
+                            -{discountPercent}%
+                          </div>
+                        ) : null}
+
+                        <div className="absolute top-2 right-2 z-10 bg-gradient-to-r from-[#7f1119] to-[#b91c28] text-[#f4d35e] border border-[#f4d35e]/60 text-[11px] font-bold px-2 py-0.5 rounded-full shadow">
+                          🎄 Noël
+                        </div>
+
+                        {imageUrl ? (
+                          <img
+                            src={imageUrl}
+                            alt={product.name}
+                            loading="lazy"
+                            className="w-full h-full object-cover group-hover/card:scale-105 transition-transform duration-500"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center text-gray-300">
+                            <Package className="h-12 w-12" />
+                          </div>
+                        )}
+
+                        <div className="absolute bottom-2 right-2 flex gap-1.5 opacity-0 group-hover/card:opacity-100 transition-opacity">
+                          <button
+                            type="button"
+                            onClick={(e) => handleToggleFavorite(e, product)}
+                            aria-label="Ajouter aux favoris"
+                            className={`w-8 h-8 rounded-full shadow flex items-center justify-center transition-colors ${isFavorite(product.id) ? 'bg-red-500 text-white' : 'bg-white text-gray-700 hover:bg-red-500 hover:text-white'}`}
+                          >
+                            <Heart className={`w-4 h-4 ${isFavorite(product.id) ? 'fill-current' : ''}`} />
+                          </button>
+                          {!outOfStock && (
+                            <button
+                              type="button"
+                              onClick={(e) => handleAddToCart(e, product)}
+                              aria-label="Ajouter au panier"
+                              className="w-8 h-8 rounded-full bg-white text-gray-700 shadow flex items-center justify-center hover:bg-[#0f4c2b] hover:text-white transition-colors"
+                            >
+                              <ShoppingCart className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="p-3">
+                        <p className="text-[11px] text-gray-400 truncate mb-0.5">
+                          {product.store?.name || product.shop?.name || product.category?.name || 'BuyMore'}
+                        </p>
+                        <h3 className="font-semibold text-gray-900 text-sm line-clamp-2 min-h-[2.5rem] group-hover/card:text-[#7f1119] transition-colors">
+                          {product.name}
+                        </h3>
+                        <div className="mt-2 flex items-baseline gap-2 flex-wrap">
+                          <span className="font-bold text-sm text-[#0f4c2b]">
+                            {formatPrice(finalPrice)} <span className="text-xs font-normal">FCFA</span>
+                          </span>
+                          {hasDiscount && (
+                            <span className="text-xs text-gray-400 line-through">
+                              {formatPrice(product.base_price)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </Link>
+                  )
+                })}
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Catégories Mobile - Utilise les vraies catégories parentes */}
       <section className="lg:hidden py-4 bg-white">

@@ -17,11 +17,32 @@ export interface UserData {
   permissions?: string[]
 }
 
+export type UserRoleFilter = 'client' | 'vendor' | 'admin' | 'super_admin'
+
+export interface UserCounts {
+  total: number
+  active: number
+  suspended: number
+  clients: number
+  vendors: number
+  admins: number
+  super_admins: number
+}
+
+export interface UsersListParams {
+  page?: number
+  pageSize?: number
+  search?: string
+  role?: UserRoleFilter
+  isActive?: boolean
+}
+
 export interface UsersListResponse {
   count: number
   next: string | null
   previous: string | null
   results: UserData[]
+  counts?: UserCounts
 }
 
 export interface CreateUserData {
@@ -49,9 +70,29 @@ class UsersService {
     }
   }
 
-  async getAllUsers(page: number = 1, pageSize: number = 20) {
+  async getAllUsers(
+    pageOrParams: number | UsersListParams = 1,
+    pageSize: number = 20
+  ) {
+    const params: UsersListParams = typeof pageOrParams === 'number'
+      ? { page: pageOrParams, pageSize }
+      : pageOrParams
+
+    const query = new URLSearchParams()
+    query.set('page', String(params.page ?? 1))
+    query.set('page_size', String(params.pageSize ?? 20))
+    if (params.search && params.search.trim()) {
+      query.set('search', params.search.trim())
+    }
+    if (params.role) {
+      query.set('role', params.role)
+    }
+    if (typeof params.isActive === 'boolean') {
+      query.set('is_active', String(params.isActive))
+    }
+
     const response = await apiClient.get<UsersListResponse>(
-      `/api/admin/users/?page=${page}&page_size=${pageSize}`
+      `/api/admin/users/?${query.toString()}`
     )
     if (response.error) {
       throw new Error(response.error)

@@ -1,14 +1,18 @@
 import React, { useState, useEffect } from 'react'
 import {
   Wallet, TrendingUp, Store, Clock, CheckCircle, XCircle,
-  Loader2, Search, Eye, X, AlertTriangle, Banknote,
-  ArrowDownCircle, PiggyBank, Users, ShoppingBag, Info
+  Loader2, AlertTriangle, Banknote, ArrowDownCircle
 } from 'lucide-react'
 import { vendorService, WithdrawalRequest, ShopRevenue, AdminRevenueStats } from '../../../lib/api/vendorService'
+import { AdminPageHeader } from '../../../components/admin/AdminPageHeader'
+import { AdminKpiCard } from '../../../components/admin/AdminKpiCard'
+import { AdminFilterBar, AdminActiveFilterChip } from '../../../components/admin/AdminFilterBar'
+import { AdminSkeleton, AdminEmptyState } from '../../../components/admin/AdminSkeleton'
 
 const AdminRevenuePage: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'overview' | 'shops' | 'withdrawals'>('overview')
+  const [activeTab, setActiveTab] = useState<'overview' | 'shops'>('overview')
   const [loading, setLoading] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
   const [stats, setStats] = useState<AdminRevenueStats | null>(null)
   const [shops, setShops] = useState<ShopRevenue[]>([])
   const [shopsTotal, setShopsTotal] = useState(0)
@@ -27,17 +31,19 @@ const AdminRevenuePage: React.FC = () => {
   }, [])
 
   useEffect(() => {
-    if (activeTab === 'withdrawals') loadWithdrawals()
+    if (loading) return
+    if (activeTab === 'overview') loadWithdrawals()
     if (activeTab === 'shops') loadShops()
   }, [activeTab, statusFilter])
 
-  const loadData = async () => {
+  const loadData = async (silent = false) => {
     try {
-      setLoading(true)
+      if (silent) setRefreshing(true)
+      else setLoading(true)
       const [statsRes, withdrawalsRes, shopsRes] = await Promise.all([
         vendorService.getAdminRevenueStats(),
-        vendorService.getAllWithdrawals({ status: 'pending' }),
-        vendorService.getRevenueByShop(),
+        vendorService.getAllWithdrawals({ status: statusFilter || undefined, search: searchQuery || undefined }),
+        vendorService.getRevenueByShop({ search: searchQuery || undefined }),
       ])
 
       if (statsRes.data) {
@@ -58,6 +64,7 @@ const AdminRevenuePage: React.FC = () => {
       console.error('Error loading revenue data:', error)
     } finally {
       setLoading(false)
+      setRefreshing(false)
     }
   }
 
@@ -124,220 +131,277 @@ const AdminRevenuePage: React.FC = () => {
     return <span className={`px-2 py-1 rounded-full text-xs font-medium ${c.cls}`}>{c.label}</span>
   }
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-[60vh]">
-        <Loader2 className="w-12 h-12 text-indigo-600 animate-spin" />
-      </div>
-    )
+  const withdrawalChips: AdminActiveFilterChip[] = []
+  if (statusFilter) {
+    const statusLabels: Record<string, string> = {
+      pending: 'En attente',
+      approved: 'Approuvé',
+      processing: 'En cours',
+      completed: 'Effectué',
+      rejected: 'Rejeté',
+    }
+    withdrawalChips.push({
+      id: 'status',
+      label: `Statut : ${statusLabels[statusFilter] || statusFilter}`,
+      onRemove: () => setStatusFilter(''),
+    })
+  }
+  if (searchQuery.trim()) {
+    withdrawalChips.push({
+      id: 'search',
+      label: `Recherche : "${searchQuery.trim()}"`,
+      onRemove: () => setSearchQuery(''),
+    })
   }
 
   return (
-    <div className="max-w-7xl mx-auto">
-      <div className="mb-8">
-        <h1 className="text-2xl font-bold text-gray-900">Gestion des Revenus & Retraits</h1>
-        <p className="text-gray-500 mt-1">Vue globale des revenus de la plateforme et gestion des demandes de retrait</p>
-      </div>
+    <div className="max-w-7xl mx-auto space-y-6">
+      <AdminPageHeader
+        icon={<Wallet className="w-5 h-5" />}
+        title="Revenus & Retraits"
+        subtitle="Vue globale des revenus de la plateforme et gestion des demandes de retrait."
+        count={activeTab === 'overview' ? withdrawalsTotal : shopsTotal}
+        countLabel={activeTab === 'overview' ? 'retraits' : 'boutiques'}
+        onRefresh={() => loadData(true)}
+        refreshing={refreshing}
+      />
 
-      {/* Stats Cards */}
-      {stats && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-          <div className="bg-gradient-to-br from-indigo-500 to-purple-600 rounded-2xl p-6 text-white">
-            <div className="flex items-center justify-between mb-3">
-              <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center"><TrendingUp size={20} /></div>
-              <span className="text-indigo-100 text-xs">Revenu total</span>
-            </div>
-            <p className="text-2xl font-bold">{fmt(stats.total_revenue)}</p>
-            <p className="text-indigo-200 text-xs mt-1">{stats.delivered_orders} commandes livrées</p>
-          </div>
-
-          <div className="bg-white rounded-2xl p-6 border border-gray-100">
-            <div className="flex items-center justify-between mb-3">
-              <div className="w-10 h-10 rounded-xl bg-blue-100 flex items-center justify-center"><Banknote size={20} className="text-blue-600" /></div>
-              <span className="text-gray-500 text-xs">Ce mois</span>
-            </div>
-            <p className="text-2xl font-bold text-gray-900">{fmt(stats.month_revenue)}</p>
-            <p className="text-gray-500 text-xs mt-1">{stats.total_orders} commandes totales</p>
-          </div>
-
-          <div className="bg-white rounded-2xl p-6 border border-gray-100">
-            <div className="flex items-center justify-between mb-3">
-              <div className="w-10 h-10 rounded-xl bg-amber-100 flex items-center justify-center"><Clock size={20} className="text-amber-600" /></div>
-              <span className="text-gray-500 text-xs">Retraits en attente</span>
-            </div>
-            <p className="text-2xl font-bold text-gray-900">{fmt(stats.pending_withdrawals_amount)}</p>
-            <p className="text-gray-500 text-xs mt-1">{stats.pending_withdrawals_count} demande(s)</p>
-          </div>
-
-          <div className="bg-white rounded-2xl p-6 border border-gray-100">
-            <div className="flex items-center justify-between mb-3">
-              <div className="w-10 h-10 rounded-xl bg-emerald-100 flex items-center justify-center"><Wallet size={20} className="text-emerald-600" /></div>
-              <span className="text-gray-500 text-xs">Solde plateforme</span>
-            </div>
-            <p className="text-2xl font-bold text-gray-900">{fmt(stats.platform_balance)}</p>
-            <p className="text-gray-500 text-xs mt-1">{fmt(stats.total_paid_out)} déjà versé</p>
-          </div>
+      {loading ? (
+        <div className="space-y-6">
+          <AdminSkeleton variant="kpi" count={4} />
+          <AdminSkeleton variant="list" count={6} />
         </div>
-      )}
-
-      {/* Tabs */}
-      <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
-        <div className="flex border-b border-gray-100">
-          {[
-            { id: 'overview', label: 'Demandes de retrait', icon: <ArrowDownCircle size={16} /> },
-            { id: 'shops', label: 'Revenus par boutique', icon: <Store size={16} /> },
-          ].map(tab => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id as any)}
-              className={`flex-1 py-4 text-sm font-medium transition-colors flex items-center justify-center gap-2 ${
-                activeTab === tab.id ? 'text-indigo-600 border-b-2 border-indigo-600 bg-indigo-50/50' : 'text-gray-500 hover:text-gray-700'
-              }`}
-            >
-              {tab.icon} {tab.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="p-6">
-          {/* Withdrawals Tab */}
-          {activeTab === 'overview' && (
-            <div>
-              {/* Filters */}
-              <div className="flex flex-col sm:flex-row gap-3 mb-6">
-                <div className="flex-1 relative">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
-                  <input
-                    type="text"
-                    placeholder="Rechercher..."
-                    value={searchQuery}
-                    onChange={e => setSearchQuery(e.target.value)}
-                    onKeyDown={e => e.key === 'Enter' && loadWithdrawals()}
-                    className="w-full pl-10 pr-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
-                  />
-                </div>
-                <select
-                  value={statusFilter}
-                  onChange={e => setStatusFilter(e.target.value)}
-                  className="px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-indigo-500"
-                >
-                  <option value="">Tous les statuts</option>
-                  <option value="pending">En attente</option>
-                  <option value="approved">Approuvé</option>
-                  <option value="rejected">Rejeté</option>
-                  <option value="processing">En cours</option>
-                  <option value="completed">Effectué</option>
-                </select>
-              </div>
-
-              {withdrawals.length === 0 ? (
-                <div className="text-center py-12">
-                  <Wallet size={48} className="mx-auto text-gray-300 mb-4" />
-                  <p className="text-gray-500">Aucune demande de retrait</p>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {withdrawals.map(w => (
-                    <div key={w.id} className="flex flex-col sm:flex-row sm:items-center justify-between p-4 bg-gray-50 rounded-xl gap-4">
-                      <div className="flex items-center gap-4">
-                        <div className="w-10 h-10 rounded-xl bg-indigo-100 flex items-center justify-center flex-shrink-0">
-                          <ArrowDownCircle size={20} className="text-indigo-600" />
-                        </div>
-                        <div>
-                          <p className="font-medium text-gray-900">
-                            {(w as any).stores?.name || `Boutique #${w.shop_id}`}
-                          </p>
-                          <p className="text-sm text-gray-500">
-                            {w.method_name || w.method} {w.phone_number && `• ${w.phone_number}`} {w.account_name && `• ${w.account_name}`}
-                          </p>
-                          <p className="text-xs text-gray-400">{fmtDate(w.created_at)}</p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-4">
-                        <div className="text-right">
-                          <p className="font-bold text-gray-900">{fmt(w.amount)}</p>
-                          {w.transfer_fee > 0 && (
-                            <p className="text-xs text-gray-500">Frais: {fmt(w.transfer_fee)} • Net: {fmt(w.net_amount)}</p>
-                          )}
-                          <div className="mt-1">{getStatusBadge(w.status)}</div>
-                        </div>
-                        {w.status === 'pending' && (
-                          <div className="flex gap-2">
-                            <button
-                              onClick={() => { setActionModal({ withdrawal: w, action: 'approved' }); setAdminNotes('') }}
-                              className="p-2 bg-emerald-100 text-emerald-700 rounded-lg hover:bg-emerald-200 transition-colors"
-                              title="Approuver"
-                            >
-                              <CheckCircle size={18} />
-                            </button>
-                            <button
-                              onClick={() => { setActionModal({ withdrawal: w, action: 'rejected' }); setAdminNotes('') }}
-                              className="p-2 bg-red-100 text-red-700 rounded-lg hover:bg-red-200 transition-colors"
-                              title="Rejeter"
-                            >
-                              <XCircle size={18} />
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
+      ) : (
+        <>
+          {/* KPI Cards */}
+          {stats && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+              <AdminKpiCard
+                label="Revenu total"
+                value={fmt(stats.total_revenue)}
+                subtitle={`${stats.delivered_orders} commandes livrées`}
+                icon={<TrendingUp className="w-5 h-5" />}
+                tone="indigo"
+                onClick={() => setActiveTab('shops')}
+              />
+              <AdminKpiCard
+                label="Ce mois"
+                value={fmt(stats.month_revenue)}
+                subtitle={`${stats.total_orders} commandes totales`}
+                icon={<Banknote className="w-5 h-5" />}
+                tone="blue"
+                proportion={
+                  stats.total_revenue > 0
+                    ? Math.round((stats.month_revenue / stats.total_revenue) * 100)
+                    : 0
+                }
+              />
+              <AdminKpiCard
+                label="Retraits en attente"
+                value={fmt(stats.pending_withdrawals_amount)}
+                subtitle={`${stats.pending_withdrawals_count} demande${stats.pending_withdrawals_count > 1 ? 's' : ''}`}
+                icon={<Clock className="w-5 h-5" />}
+                tone="amber"
+                pulse={stats.pending_withdrawals_count > 0}
+                active={activeTab === 'overview' && statusFilter === 'pending'}
+                onClick={() => {
+                  setActiveTab('overview')
+                  setStatusFilter('pending')
+                }}
+              />
+              <AdminKpiCard
+                label="Solde plateforme"
+                value={fmt(stats.platform_balance)}
+                subtitle={`${fmt(stats.total_paid_out)} déjà versé`}
+                icon={<Wallet className="w-5 h-5" />}
+                tone="emerald"
+              />
             </div>
           )}
 
-          {/* Shops Revenue Tab */}
-          {activeTab === 'shops' && (
-            <div>
-              <div className="mb-6 relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
-                <input
-                  type="text"
-                  placeholder="Rechercher une boutique..."
-                  value={searchQuery}
-                  onChange={e => setSearchQuery(e.target.value)}
-                  onKeyDown={e => e.key === 'Enter' && loadShops()}
-                  className="w-full pl-10 pr-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
-                />
-              </div>
+          {/* Tabs */}
+          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+            <div className="flex border-b border-gray-100">
+              {[
+                { id: 'overview', label: 'Demandes de retrait', icon: <ArrowDownCircle size={16} /> },
+                { id: 'shops', label: 'Revenus par boutique', icon: <Store size={16} /> },
+              ].map(tab => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id as 'overview' | 'shops')}
+                  className={`flex-1 py-4 text-sm font-medium transition-colors flex items-center justify-center gap-2 ${
+                    activeTab === tab.id ? 'text-indigo-600 border-b-2 border-indigo-600 bg-indigo-50/40' : 'text-gray-500 hover:text-gray-700'
+                  }`}
+                >
+                  {tab.icon} {tab.label}
+                </button>
+              ))}
+            </div>
 
-              {shops.length === 0 ? (
-                <div className="text-center py-12">
-                  <Store size={48} className="mx-auto text-gray-300 mb-4" />
-                  <p className="text-gray-500">Aucune boutique trouvée</p>
-                </div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="min-w-full">
-                    <thead>
-                      <tr className="border-b border-gray-200">
-                        <th className="text-left py-3 px-4 text-xs font-medium text-gray-500 uppercase">Boutique</th>
-                        <th className="text-right py-3 px-4 text-xs font-medium text-gray-500 uppercase">Revenu total</th>
-                        <th className="text-right py-3 px-4 text-xs font-medium text-gray-500 uppercase">Versé</th>
-                        <th className="text-right py-3 px-4 text-xs font-medium text-gray-500 uppercase">En attente</th>
-                        <th className="text-right py-3 px-4 text-xs font-medium text-gray-500 uppercase">Solde dispo</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-100">
-                      {shops.map(shop => (
-                        <tr key={shop.id} className="hover:bg-gray-50">
-                          <td className="py-3 px-4">
-                            <div className="flex items-center gap-3">
-                              <div className="w-8 h-8 rounded-lg bg-indigo-100 flex items-center justify-center flex-shrink-0">
-                                <Store size={16} className="text-indigo-600" />
-                              </div>
-                              <div>
-                                <p className="font-medium text-gray-900 text-sm">{shop.name}</p>
-                                <p className="text-xs text-gray-500">{shop.is_active ? 'Active' : 'Inactive'}</p>
-                              </div>
+            <div className="p-4 sm:p-6 space-y-5">
+              {/* Withdrawals Tab */}
+              {activeTab === 'overview' && (
+                <div className="space-y-4">
+                  <AdminFilterBar
+                    searchValue={searchQuery}
+                    onSearchChange={setSearchQuery}
+                    searchPlaceholder="Rechercher une boutique, un téléphone..."
+                    pills={[
+                      { id: '', label: 'Tous' },
+                      { id: 'pending', label: 'En attente', count: stats?.pending_withdrawals_count },
+                      { id: 'approved', label: 'Approuvé' },
+                      { id: 'processing', label: 'En cours' },
+                      { id: 'completed', label: 'Effectué' },
+                      { id: 'rejected', label: 'Rejeté' },
+                    ]}
+                    activePillId={statusFilter}
+                    onPillChange={(id) => setStatusFilter(id)}
+                    chips={withdrawalChips}
+                    onResetAll={() => {
+                      setStatusFilter('')
+                      setSearchQuery('')
+                    }}
+                    rightSlot={
+                      <button
+                        type="button"
+                        onClick={loadWithdrawals}
+                        className="px-3.5 py-2 text-xs sm:text-sm font-medium bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 transition-colors"
+                      >
+                        Filtrer
+                      </button>
+                    }
+                  />
+
+                  {withdrawals.length === 0 ? (
+                    <AdminEmptyState
+                      icon={<Wallet className="w-6 h-6" />}
+                      title="Aucune demande de retrait"
+                      description="Aucune demande ne correspond à vos filtres actuels."
+                      action={
+                        withdrawalChips.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setStatusFilter('')
+                              setSearchQuery('')
+                            }}
+                            className="px-4 py-2 text-sm font-medium bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 transition-colors"
+                          >
+                            Réinitialiser les filtres
+                          </button>
+                        )
+                      }
+                    />
+                  ) : (
+                    <div className="space-y-3">
+                      {withdrawals.map(w => (
+                        <div key={w.id} className="flex flex-col sm:flex-row sm:items-center justify-between p-4 bg-gray-50/70 border border-gray-100 rounded-xl gap-4 hover:bg-gray-50 transition-colors">
+                          <div className="flex items-center gap-4">
+                            <div className="w-10 h-10 rounded-xl bg-indigo-50 flex items-center justify-center flex-shrink-0">
+                              <ArrowDownCircle size={20} className="text-indigo-600" />
                             </div>
-                          </td>
-                          <td className="py-3 px-4 text-right font-medium text-sm">{fmt(shop.total_revenue)}</td>
-                          <td className="py-3 px-4 text-right text-sm text-emerald-600">{fmt(shop.total_paid_out)}</td>
-                          <td className="py-3 px-4 text-right text-sm text-amber-600">{fmt(shop.pending_payout)}</td>
-                          <td className="py-3 px-4 text-right font-bold text-sm">{fmt(shop.available_balance)}</td>
-                        </tr>
+                            <div>
+                              <p className="font-semibold text-gray-900 text-sm">
+                                {(w as any).stores?.name || `Boutique #${w.shop_id}`}
+                              </p>
+                              <p className="text-xs sm:text-sm text-gray-500">
+                                {w.method_name || w.method} {w.phone_number && `• ${w.phone_number}`} {w.account_name && `• ${w.account_name}`}
+                              </p>
+                              <p className="text-xs text-gray-400">{fmtDate(w.created_at)}</p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-4">
+                            <div className="text-right">
+                              <p className="font-bold text-gray-900">{fmt(w.amount)}</p>
+                              {w.transfer_fee > 0 && (
+                                <p className="text-xs text-gray-500">Frais: {fmt(w.transfer_fee)} • Net: {fmt(w.net_amount)}</p>
+                              )}
+                              <div className="mt-1">{getStatusBadge(w.status)}</div>
+                            </div>
+                            {w.status === 'pending' && (
+                              <div className="flex gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => { setActionModal({ withdrawal: w, action: 'approved' }); setAdminNotes('') }}
+                                  className="p-2 bg-emerald-100 text-emerald-700 rounded-lg hover:bg-emerald-200 transition-colors"
+                                  title="Approuver"
+                                >
+                                  <CheckCircle size={18} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => { setActionModal({ withdrawal: w, action: 'rejected' }); setAdminNotes('') }}
+                                  className="p-2 bg-red-100 text-red-700 rounded-lg hover:bg-red-200 transition-colors"
+                                  title="Rejeter"
+                                >
+                                  <XCircle size={18} />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Shops Revenue Tab */}
+              {activeTab === 'shops' && (
+                <div className="space-y-4">
+                  <AdminFilterBar
+                    searchValue={searchQuery}
+                    onSearchChange={setSearchQuery}
+                    searchPlaceholder="Rechercher une boutique..."
+                    rightSlot={
+                      <button
+                        type="button"
+                        onClick={loadShops}
+                        className="px-3.5 py-2 text-xs sm:text-sm font-medium bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 transition-colors"
+                      >
+                        Filtrer
+                      </button>
+                    }
+                  />
+
+                  {shops.length === 0 ? (
+                    <AdminEmptyState
+                      icon={<Store className="w-6 h-6" />}
+                      title="Aucune boutique trouvée"
+                      description="Aucune boutique ne correspond à votre recherche."
+                    />
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="min-w-full">
+                        <thead>
+                          <tr className="border-b border-gray-200">
+                            <th className="text-left py-3 px-4 text-xs font-medium text-gray-500 uppercase">Boutique</th>
+                            <th className="text-right py-3 px-4 text-xs font-medium text-gray-500 uppercase">Revenu total</th>
+                            <th className="text-right py-3 px-4 text-xs font-medium text-gray-500 uppercase">Versé</th>
+                            <th className="text-right py-3 px-4 text-xs font-medium text-gray-500 uppercase">En attente</th>
+                            <th className="text-right py-3 px-4 text-xs font-medium text-gray-500 uppercase">Solde dispo</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-gray-100">
+                          {shops.map(shop => (
+                            <tr key={shop.id} className="hover:bg-indigo-50/20 transition-colors">
+                              <td className="py-3 px-4">
+                                <div className="flex items-center gap-3">
+                                  <div className="w-8 h-8 rounded-lg bg-indigo-50 flex items-center justify-center flex-shrink-0">
+                                    <Store size={16} className="text-indigo-600" />
+                                  </div>
+                                  <div>
+                                    <p className="font-medium text-gray-900 text-sm">{shop.name}</p>
+                                    <p className="text-xs text-gray-500">{shop.is_active ? 'Active' : 'Inactive'}</p>
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="py-3 px-4 text-right font-medium text-sm">{fmt(shop.total_revenue)}</td>
+                              <td className="py-3 px-4 text-right text-sm text-emerald-600">{fmt(shop.total_paid_out)}</td>
+                              <td className="py-3 px-4 text-right text-sm text-amber-600">{fmt(shop.pending_payout)}</td>
+                              <td className="py-3 px-4 text-right font-bold text-sm">{fmt(shop.available_balance)}</td>
+                            </tr>
                       ))}
                     </tbody>
                   </table>
@@ -345,8 +409,10 @@ const AdminRevenuePage: React.FC = () => {
               )}
             </div>
           )}
-        </div>
-      </div>
+            </div>
+          </div>
+        </>
+      )}
 
       {/* Action Modal */}
       {actionModal && (

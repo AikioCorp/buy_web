@@ -3,10 +3,15 @@ import { Search, Package, Edit2, Trash2, X, Eye, EyeOff, Store, Tag, Plus, Save,
 import { productsService, Product, ProductMedia, isProductOutOfStock, parseNonNegativeInt } from '../../../lib/api/productsService'
 import { categoriesService, Category } from '../../../lib/api/categoriesService'
 import { shopsService, Shop } from '../../../lib/api/shopsService'
+import { homepageService } from '../../../lib/api/homepageService'
 import ProductFormModal, { ProductFormData } from '../../../components/admin/ProductFormModal'
 import { useToast } from '../../../components/Toast'
 import { usePermissions } from '../../../hooks/usePermissions'
 import { useAdminCacheStore } from '../../../stores/adminCacheStore'
+import { AdminPageHeader } from '../../../components/admin/AdminPageHeader'
+import { AdminKpiCard } from '../../../components/admin/AdminKpiCard'
+import { AdminFilterBar, AdminActiveFilterChip } from '../../../components/admin/AdminFilterBar'
+import { AdminSkeleton, AdminEmptyState } from '../../../components/admin/AdminSkeleton'
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://buymore-api-production.up.railway.app'
 
@@ -53,7 +58,7 @@ const SuperAdminProductsPage: React.FC = () => {
   const [selectedCategory, setSelectedCategory] = useState<number | null>(null)
   const [selectedShop, setSelectedShop] = useState<number | null>(null)
   const [showPromoOnly, setShowPromoOnly] = useState(false)
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive' | 'out_of_stock'>('all')
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive' | 'low_stock' | 'out_of_stock' | 'noel'>('all')
   const [editingProduct, setEditingProduct] = useState<Product | null>(null)
   const [isEditModalOpen, setIsEditModalOpen] = useState(false)
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
@@ -67,6 +72,8 @@ const SuperAdminProductsPage: React.FC = () => {
   const [isStockModalOpen, setIsStockModalOpen] = useState(false)
   const [stockProduct, setStockProduct] = useState<Product | null>(null)
   const [stockValue, setStockValue] = useState<number>(0)
+  const [noelFeaturedMap, setNoelFeaturedMap] = useState<Record<number, number>>({})
+  const [togglingNoelProductId, setTogglingNoelProductId] = useState<number | null>(null)
 
   const pageSize = 200  // Charger plus pour éviter le problème count=results.length
   const isDev = import.meta.env.DEV
@@ -129,8 +136,28 @@ const SuperAdminProductsPage: React.FC = () => {
           setShops(shopResponse.data.results)
         }
       }
+
+      // Charger la sélection Spécial Noël actuelle
+      await loadNoelFeatured()
     } catch (err) {
       console.error('Erreur chargement données initiales:', err)
+    }
+  }
+
+  const loadNoelFeatured = async () => {
+    try {
+      const noelResponse = await homepageService.getFeaturedProducts('noel', true)
+      if (noelResponse.data && Array.isArray(noelResponse.data)) {
+        const nextMap: Record<number, number> = {}
+        for (const item of noelResponse.data) {
+          if (item.section === 'noel' && item.product_id && item.id) {
+            nextMap[item.product_id] = item.id
+          }
+        }
+        setNoelFeaturedMap(nextMap)
+      }
+    } catch (err) {
+      console.error('Erreur chargement sélection Spécial Noël:', err)
     }
   }
 
@@ -323,6 +350,43 @@ const SuperAdminProductsPage: React.FC = () => {
     }
   }
 
+  // Ajouter ou retirer un produit de la sélection Spécial Noël en 1 clic
+  const handleToggleNoel = async (product: Product) => {
+    const existingFeaturedId = noelFeaturedMap[product.id]
+    try {
+      setTogglingNoelProductId(product.id)
+      if (existingFeaturedId) {
+        const res = await homepageService.removeFeaturedProduct(existingFeaturedId)
+        if (res.error) {
+          showToast(res.error, 'error')
+          return
+        }
+        setNoelFeaturedMap(prev => {
+          const next = { ...prev }
+          delete next[product.id]
+          return next
+        })
+        showToast(`« ${product.name} » retiré de Spécial Noël`, 'success')
+      } else {
+        const res = await homepageService.addFeaturedProduct(product.id, 'noel')
+        if (res.error) {
+          showToast(res.error, 'error')
+          return
+        }
+        if (res.data?.id) {
+          setNoelFeaturedMap(prev => ({ ...prev, [product.id]: res.data!.id! }))
+        } else {
+          await loadNoelFeatured()
+        }
+        showToast(`🎄 « ${product.name} » ajouté à Spécial Noël`, 'success')
+      }
+    } catch (err: any) {
+      showToast(err?.message || 'Erreur lors de la mise à jour Spécial Noël', 'error')
+    } finally {
+      setTogglingNoelProductId(null)
+    }
+  }
+
   // Ouvrir le modal de gestion de stock
   const handleOpenStockModal = (product: Product) => {
     setStockProduct(product)
@@ -505,193 +569,289 @@ const SuperAdminProductsPage: React.FC = () => {
     }
   }
 
-  // Filtered products by availability / stock status
+  // Filtered products by availability / stock status / Noël
   const displayedProducts = useMemo(() => {
     return (products || []).filter((p) => {
       if (statusFilter === 'active') return p.is_active !== false
       if (statusFilter === 'inactive') return p.is_active === false
+      if (statusFilter === 'low_stock') return (p.stock ?? 0) > 0 && (p.stock ?? 0) <= 5
       if (statusFilter === 'out_of_stock') return isProductOutOfStock(p)
+      if (statusFilter === 'noel') return Boolean(noelFeaturedMap[p.id])
       return true
     })
-  }, [products, statusFilter])
+  }, [products, statusFilter, noelFeaturedMap])
 
   // Stats calculations
   const activeProducts = useMemo(() => products.filter(p => p.is_active !== false).length, [products])
+  const inactiveProducts = useMemo(() => products.filter(p => p.is_active === false).length, [products])
   const lowStockProducts = useMemo(() => products.filter(p => (p.stock ?? 0) > 0 && (p.stock ?? 0) <= 5).length, [products])
-  const outOfStockProducts = useMemo(() => products.filter(p => (p.stock ?? 0) === 0).length, [products])
+  const outOfStockProducts = useMemo(() => products.filter(p => isProductOutOfStock(p)).length, [products])
+  const noelProductsCount = useMemo(() => products.filter(p => Boolean(noelFeaturedMap[p.id])).length, [products, noelFeaturedMap])
+  const pct = (part: number) => (products.length > 0 ? Math.round((part / products.length) * 100) : 0)
+
+  const activePillId = showPromoOnly ? 'promo' : statusFilter
+
+  const handleProductPillChange = (id: string) => {
+    if (id === 'promo') {
+      setShowPromoOnly(true)
+      setStatusFilter('all')
+      setCurrentPage(1)
+      return
+    }
+    if (showPromoOnly) {
+      setShowPromoOnly(false)
+      setCurrentPage(1)
+    }
+    setStatusFilter(id as typeof statusFilter)
+  }
+
+  const productActiveChips: AdminActiveFilterChip[] = []
+  if (showPromoOnly) {
+    productActiveChips.push({
+      id: 'promo',
+      label: 'En promo',
+      onRemove: () => {
+        setShowPromoOnly(false)
+        setCurrentPage(1)
+      },
+    })
+  }
+  if (statusFilter !== 'all') {
+    const statusLabels: Record<string, string> = {
+      active: 'Disponibles',
+      inactive: 'Indisponibles',
+      low_stock: 'Stock faible',
+      out_of_stock: 'Rupture',
+      noel: 'Spécial Noël',
+    }
+    productActiveChips.push({
+      id: 'status',
+      label: `Statut : ${statusLabels[statusFilter] || statusFilter}`,
+      onRemove: () => setStatusFilter('all'),
+    })
+  }
+  if (selectedCategory) {
+    const catName = flatCategories.find((c) => c.id === selectedCategory)?.name || `#${selectedCategory}`
+    productActiveChips.push({
+      id: 'category',
+      label: `Catégorie : ${catName}`,
+      onRemove: () => {
+        setSelectedCategory(null)
+        setCurrentPage(1)
+      },
+    })
+  }
+  if (selectedShop) {
+    const shopName = shops.find((s) => s.id === selectedShop)?.name || `#${selectedShop}`
+    productActiveChips.push({
+      id: 'shop',
+      label: `Boutique : ${shopName}`,
+      onRemove: () => {
+        setSelectedShop(null)
+        setCurrentPage(1)
+      },
+    })
+  }
+  if (searchQuery.trim()) {
+    productActiveChips.push({
+      id: 'search',
+      label: `Recherche : "${searchQuery.trim()}"`,
+      onRemove: () => {
+        setSearchQuery('')
+        setCurrentPage(1)
+      },
+    })
+  }
+
+  const handleResetProductFilters = () => {
+    setSearchQuery('')
+    setSelectedCategory(null)
+    setSelectedShop(null)
+    setShowPromoOnly(false)
+    setStatusFilter('all')
+    setCurrentPage(1)
+  }
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl lg:text-3xl font-bold text-gray-900">
-            Gestion des Produits
-            {refreshing && <span className="ml-2 inline-block w-4 h-4 border-2 border-green-500 border-t-transparent rounded-full animate-spin align-middle" />}
-          </h1>
-          <p className="text-gray-500 mt-1">Gérez votre catalogue de produits</p>
-        </div>
-        <button
-          onClick={handleCreateProduct}
-          className="flex items-center justify-center gap-2 px-5 py-2.5 bg-gradient-to-r from-green-600 to-emerald-600 text-white rounded-xl font-medium hover:from-green-700 hover:to-emerald-700 transition-all shadow-lg shadow-green-500/25"
-        >
-          <Plus size={20} />
-          Nouveau Produit
-        </button>
+      <AdminPageHeader
+        icon={<Package className="w-5 h-5" />}
+        title="Gestion des Produits"
+        subtitle="Gérez votre catalogue, les stocks rapides et le rayon Spécial Noël."
+        count={totalCount}
+        countLabel="produits"
+        onRefresh={() => {
+          setRefreshing(true)
+          loadProducts(true)
+        }}
+        refreshing={refreshing}
+        actions={
+          canCreateProducts() && (
+            <button
+              type="button"
+              onClick={handleCreateProduct}
+              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold bg-gradient-to-r from-indigo-600 to-violet-600 text-white rounded-xl hover:from-indigo-700 hover:to-violet-700 shadow-sm transition-all"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Nouveau Produit</span>
+            </button>
+          )
+        }
+      />
+
+      {/* KPI Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <AdminKpiCard
+          label="Total"
+          value={totalCount}
+          icon={<Package className="w-5 h-5" />}
+          tone="indigo"
+          active={statusFilter === 'all' && !showPromoOnly}
+          proportion={100}
+          onClick={() => {
+            setShowPromoOnly(false)
+            setStatusFilter('all')
+          }}
+        />
+        <AdminKpiCard
+          label="Disponibles"
+          value={activeProducts}
+          icon={<CheckCircle className="w-5 h-5" />}
+          tone="emerald"
+          active={statusFilter === 'active' && !showPromoOnly}
+          proportion={pct(activeProducts)}
+          onClick={() => {
+            setShowPromoOnly(false)
+            setStatusFilter((prev) => (prev === 'active' ? 'all' : 'active'))
+          }}
+        />
+        <AdminKpiCard
+          label="Stock faible"
+          value={lowStockProducts}
+          icon={<AlertTriangle className="w-5 h-5" />}
+          tone="amber"
+          pulse
+          active={statusFilter === 'low_stock' && !showPromoOnly}
+          proportion={pct(lowStockProducts)}
+          onClick={() => {
+            setShowPromoOnly(false)
+            setStatusFilter((prev) => (prev === 'low_stock' ? 'all' : 'low_stock'))
+          }}
+        />
+        <AdminKpiCard
+          label="Rupture"
+          value={outOfStockProducts}
+          icon={<PackageMinus className="w-5 h-5" />}
+          tone="red"
+          pulse
+          active={statusFilter === 'out_of_stock' && !showPromoOnly}
+          proportion={pct(outOfStockProducts)}
+          onClick={() => {
+            setShowPromoOnly(false)
+            setStatusFilter((prev) => (prev === 'out_of_stock' ? 'all' : 'out_of_stock'))
+          }}
+        />
       </div>
 
-      {/* Stats Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white rounded-xl p-4 shadow-sm border border-gray-100">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-blue-100 flex items-center justify-center">
-              <Package className="w-5 h-5 text-blue-600" />
-            </div>
-            <div>
-              <p className="text-2xl font-bold text-gray-900">{totalCount}</p>
-              <p className="text-xs text-gray-500">Total produits</p>
-            </div>
-          </div>
-        </div>
-        <div className="bg-white rounded-xl p-4 shadow-sm border border-gray-100">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-green-100 flex items-center justify-center">
-              <CheckCircle className="w-5 h-5 text-green-600" />
-            </div>
-            <div>
-              <p className="text-2xl font-bold text-gray-900">{activeProducts}</p>
-              <p className="text-xs text-gray-500">Actifs</p>
-            </div>
-          </div>
-        </div>
-        <div className="bg-white rounded-xl p-4 shadow-sm border border-gray-100">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-yellow-100 flex items-center justify-center">
-              <AlertTriangle className="w-5 h-5 text-yellow-600" />
-            </div>
-            <div>
-              <p className="text-2xl font-bold text-gray-900">{lowStockProducts}</p>
-              <p className="text-xs text-gray-500">Stock faible</p>
-            </div>
-          </div>
-        </div>
-        <div className="bg-white rounded-xl p-4 shadow-sm border border-gray-100">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-red-100 flex items-center justify-center">
-              <TrendingUp className="w-5 h-5 text-red-600" />
-            </div>
-            <div>
-              <p className="text-2xl font-bold text-gray-900">{outOfStockProducts}</p>
-              <p className="text-xs text-gray-500">Rupture</p>
-            </div>
-          </div>
-        </div>
-      </div>
+      {/* Filter Bar */}
+      <AdminFilterBar
+        searchValue={searchQuery}
+        onSearchChange={(val) => {
+          setSearchQuery(val)
+          setCurrentPage(1)
+        }}
+        searchPlaceholder="Rechercher un produit par nom, SKU..."
+        pills={[
+          { id: 'all', label: 'Tous', count: products.length },
+          { id: 'active', label: 'Disponibles', count: activeProducts },
+          { id: 'inactive', label: 'Indisponibles', count: inactiveProducts },
+          { id: 'out_of_stock', label: 'Rupture', count: outOfStockProducts },
+          { id: 'promo', label: 'Promo', icon: <TrendingUp className="w-3.5 h-3.5" /> },
+          { id: 'noel', label: 'Noël', count: noelProductsCount },
+        ]}
+        activePillId={activePillId}
+        onPillChange={handleProductPillChange}
+        chips={productActiveChips}
+        onResetAll={handleResetProductFilters}
+        rightSlot={
+          <>
+            <select
+              value={selectedCategory || ''}
+              onChange={(e) => {
+                setSelectedCategory(e.target.value ? Number(e.target.value) : null)
+                setCurrentPage(1)
+              }}
+              className="px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 text-xs sm:text-sm text-gray-700"
+            >
+              <option value="">Toutes catégories</option>
+              {flatCategories.map(cat => (
+                <option key={cat.id} value={cat.id}>{cat.name}</option>
+              ))}
+            </select>
 
-      {/* Filters & Search */}
-      <div className="bg-white rounded-xl shadow-sm border border-gray-100">
-        <div className="p-4">
-          <div className="flex flex-col lg:flex-row gap-3">
-            <form onSubmit={handleSearch} className="flex-1">
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" size={18} />
-                <input
-                  type="text"
-                  placeholder="Rechercher un produit..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2.5 bg-gray-50 border-0 rounded-lg focus:ring-2 focus:ring-green-500 focus:bg-white transition-all"
-                />
-              </div>
-            </form>
+            <select
+              value={selectedShop || ''}
+              onChange={(e) => {
+                setSelectedShop(e.target.value ? Number(e.target.value) : null)
+                setCurrentPage(1)
+              }}
+              className="px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 text-xs sm:text-sm text-gray-700"
+            >
+              <option value="">Toutes boutiques</option>
+              {(shops || []).map(shop => (
+                <option key={shop.id} value={shop.id}>{shop.name}</option>
+              ))}
+            </select>
+          </>
+        }
+      />
 
-            <div className="flex flex-wrap gap-3">
-              <select
-                value={selectedCategory || ''}
-                onChange={(e) => {
-                  setSelectedCategory(e.target.value ? Number(e.target.value) : null)
-                  setCurrentPage(1)
-                }}
-                className="px-4 py-2.5 bg-gray-50 border-0 rounded-lg focus:ring-2 focus:ring-green-500 text-sm"
-              >
-                <option value="">Toutes catégories</option>
-                {flatCategories.map(cat => (
-                  <option key={cat.id} value={cat.id}>{cat.name}</option>
-                ))}
-              </select>
-
-              <select
-                value={selectedShop || ''}
-                onChange={(e) => {
-                  setSelectedShop(e.target.value ? Number(e.target.value) : null)
-                  setCurrentPage(1)
-                }}
-                className="px-4 py-2.5 bg-gray-50 border-0 rounded-lg focus:ring-2 focus:ring-green-500 text-sm"
-              >
-                <option value="">Toutes boutiques</option>
-                {(shops || []).map(shop => (
-                  <option key={shop.id} value={shop.id}>{shop.name}</option>
-                ))}
-              </select>
-
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value as any)}
-                className="px-4 py-2.5 bg-gray-50 border-0 rounded-lg focus:ring-2 focus:ring-green-500 text-sm"
-              >
-                <option value="all">Tous statuts</option>
-                <option value="active">Disponibles</option>
-                <option value="inactive">Indisponibles</option>
-                <option value="out_of_stock">Rupture de stock</option>
-              </select>
-
-              <button
-                onClick={() => {
-                  setShowPromoOnly(!showPromoOnly)
-                  setCurrentPage(1)
-                }}
-                className={`px-4 py-2.5 rounded-lg text-sm font-medium transition-all flex items-center gap-2 ${
-                  showPromoOnly
-                    ? 'bg-red-500 text-white shadow-md'
-                    : 'bg-gray-50 text-gray-700 hover:bg-gray-100'
-                }`}
-              >
-                <TrendingUp size={16} />
-                {showPromoOnly ? 'En promo' : 'Tous les produits'}
-              </button>
-            </div>
-          </div>
-        </div>
-
+      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
         {loading && products.length === 0 ? (
-          <div className="flex items-center justify-center py-12">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600"></div>
+          <div className="p-4">
+            <AdminSkeleton variant="cards" count={8} />
           </div>
         ) : error ? (
-          <div className="p-6 text-center">
-            <p className="text-red-600">{error}</p>
+          <div className="p-8 text-center">
+            <p className="text-red-600 text-sm">{error}</p>
             <button
+              type="button"
               onClick={() => loadProducts()}
-              className="mt-4 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700"
+              className="mt-4 px-4 py-2 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 text-sm font-medium"
             >
               Réessayer
             </button>
           </div>
-        ) : (products || []).length === 0 ? (
-          <div className="p-12 text-center">
-            <div className="w-20 h-20 mx-auto bg-gray-100 rounded-full flex items-center justify-center mb-4">
-              <Package className="w-10 h-10 text-gray-400" />
-            </div>
-            <h3 className="text-lg font-medium text-gray-900 mb-1">Aucun produit trouvé</h3>
-            <p className="text-gray-500 mb-4">Commencez par ajouter votre premier produit</p>
-            <button
-              onClick={handleCreateProduct}
-              className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors"
-            >
-              <Plus size={16} className="inline mr-2" />
-              Ajouter un produit
-            </button>
-          </div>
+        ) : displayedProducts.length === 0 ? (
+          <AdminEmptyState
+            icon={<Package className="w-6 h-6" />}
+            title="Aucun produit trouvé"
+            description={
+              productActiveChips.length > 0
+                ? 'Aucun produit ne correspond aux filtres sélectionnés.'
+                : 'Commencez par ajouter votre premier produit.'
+            }
+            action={
+              productActiveChips.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={handleResetProductFilters}
+                  className="px-4 py-2 text-sm font-medium bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 transition-colors"
+                >
+                  Réinitialiser les filtres
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleCreateProduct}
+                  className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 transition-colors text-sm font-medium"
+                >
+                  <Plus className="w-4 h-4" />
+                  Ajouter un produit
+                </button>
+              )
+            }
+          />
         ) : (
           <div className="p-4">
             {/* Products Grid - Modern Card Layout */}
@@ -703,6 +863,8 @@ const SuperAdminProductsPage: React.FC = () => {
                 const stockLevel = Number(product.stock ?? 0)
                 const stockStatus = isOut ? 'out' : stockLevel <= 5 ? 'low' : 'ok'
                 const isBusy = updatingProductId === product.id
+                const isNoelFeatured = Boolean(noelFeaturedMap[product.id])
+                const isNoelBusy = togglingNoelProductId === product.id
 
                 return (
                   <div
@@ -725,6 +887,11 @@ const SuperAdminProductsPage: React.FC = () => {
 
                       {/* Status badges */}
                       <div className="absolute top-2 left-2 flex flex-col gap-1">
+                        {isNoelFeatured && (
+                          <span className="px-2 py-0.5 bg-gradient-to-r from-[#7f1119] to-[#b91c28] text-[#f4d35e] border border-[#f4d35e]/60 text-[10px] font-bold rounded-full shadow-sm">
+                            🎄 Noël
+                          </span>
+                        )}
                         {!isActive && (
                           <span className="px-2 py-0.5 bg-gray-800/80 text-white text-[10px] font-medium rounded-full">
                             Inactif
@@ -823,19 +990,35 @@ const SuperAdminProductsPage: React.FC = () => {
 
                       {/* Availability & Stock Management Buttons */}
                       <div className="space-y-1.5 pt-2 border-t border-gray-100">
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => handleToggleActive(product)}
-                          className={`w-full flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-medium transition-colors disabled:opacity-50 ${isActive
-                            ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                            : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                        <div className="flex gap-1.5">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleToggleActive(product)}
+                            className={`flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-medium transition-colors disabled:opacity-50 ${isActive
+                              ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                              : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                              }`}
+                            title={isActive ? 'Rendre indisponible pour les clients' : 'Rendre disponible pour les clients'}
+                          >
+                            {isActive ? <Eye size={14} /> : <EyeOff size={14} />}
+                            {isActive ? 'Disponible client' : 'Indisponible client'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isNoelBusy}
+                            onClick={() => handleToggleNoel(product)}
+                            className={`flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all disabled:opacity-50 ${
+                              isNoelFeatured
+                                ? 'bg-gradient-to-r from-[#7f1119] to-[#b91c28] text-[#f4d35e] border border-[#f4d35e]/70 shadow-sm hover:opacity-95'
+                                : 'bg-red-50 text-[#7f1119] border border-red-200 hover:bg-red-100'
                             }`}
-                          title={isActive ? 'Rendre indisponible pour les clients' : 'Rendre disponible pour les clients'}
-                        >
-                          {isActive ? <Eye size={14} /> : <EyeOff size={14} />}
-                          {isActive ? 'Disponible client' : 'Indisponible client'}
-                        </button>
+                            title={isNoelFeatured ? 'Retirer du rayon Spécial Noël' : 'Ajouter au rayon Spécial Noël'}
+                          >
+                            <span>🎄</span>
+                            <span>{isNoelBusy ? '...' : 'Noël'}</span>
+                          </button>
+                        </div>
                         <div className="flex gap-2">
                           <button
                             type="button"

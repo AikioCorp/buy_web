@@ -1,14 +1,20 @@
 import React, { useState, useEffect } from 'react'
-import { Search, UtensilsCrossed, Edit2, Trash2, X, Save, Plus, CheckCircle, XCircle } from 'lucide-react'
+import { UtensilsCrossed, Edit2, Trash2, X, Save, Plus, CheckCircle, XCircle, Clock } from 'lucide-react'
 import { shopsService, Shop, CreateShopData } from '../../../lib/api/shopsService'
 import { useToast } from '../../../components/Toast'
+import { AdminPageHeader } from '../../../components/admin/AdminPageHeader'
+import { AdminKpiCard } from '../../../components/admin/AdminKpiCard'
+import { AdminFilterBar, AdminActiveFilterChip } from '../../../components/admin/AdminFilterBar'
+import { AdminSkeleton, AdminEmptyState } from '../../../components/admin/AdminSkeleton'
 
 const SuperAdminRestaurantsPage: React.FC = () => {
   const { showToast } = useToast()
   const [restaurants, setRestaurants] = useState<Shop[]>([])
   const [loading, setLoading] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'pending'>('all')
   const [currentPage, setCurrentPage] = useState(1)
   const [totalCount, setTotalCount] = useState(0)
   const [editingRestaurant, setEditingRestaurant] = useState<Shop | null>(null)
@@ -214,90 +220,148 @@ const SuperAdminRestaurantsPage: React.FC = () => {
   // Stats
   const pendingCount = (restaurants || []).filter(r => !r.is_active).length
   const activeCount = (restaurants || []).filter(r => r.is_active).length
+  const pct = (part: number) => (restaurants.length > 0 ? Math.round((part / restaurants.length) * 100) : 0)
+
+  const filteredRestaurants = (restaurants || []).filter((r) => {
+    if (statusFilter === 'active') return r.is_active
+    if (statusFilter === 'pending') return !r.is_active
+    return true
+  })
+
+  const activeChips: AdminActiveFilterChip[] = []
+  if (statusFilter !== 'all') {
+    activeChips.push({
+      id: 'status',
+      label: `Statut : ${statusFilter === 'active' ? 'Validés' : 'En attente'}`,
+      onRemove: () => setStatusFilter('all'),
+    })
+  }
+  if (searchQuery.trim()) {
+    activeChips.push({
+      id: 'search',
+      label: `Recherche : "${searchQuery.trim()}"`,
+      onRemove: () => {
+        setSearchQuery('')
+        setCurrentPage(1)
+      },
+    })
+  }
 
   return (
-    <div>
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between mb-8">
-        <div>
-          <h1 className="text-3xl font-bold text-gray-900">Gestion des Restaurants</h1>
-          <p className="text-gray-600 mt-1">
-            {totalCount} restaurant{totalCount > 1 ? 's' : ''} au total
-          </p>
-        </div>
-        <button 
-          onClick={handleCreateRestaurant}
-          className="mt-4 md:mt-0 flex items-center gap-2 px-4 py-2 bg-orange-600 text-white rounded-lg hover:bg-orange-700"
-        >
-          <Plus size={18} />
-          Nouveau Restaurant
-        </button>
-      </div>
+    <div className="space-y-6">
+      <AdminPageHeader
+        icon={<UtensilsCrossed className="w-5 h-5" />}
+        title="Gestion des Restaurants"
+        subtitle="Validez et gérez les restaurants partenaires de la plateforme."
+        count={totalCount}
+        countLabel="restaurants"
+        onRefresh={async () => {
+          setRefreshing(true)
+          await loadRestaurants()
+          setRefreshing(false)
+        }}
+        refreshing={refreshing}
+        actions={
+          <button
+            type="button"
+            onClick={handleCreateRestaurant}
+            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold bg-gradient-to-r from-indigo-600 to-violet-600 text-white rounded-xl hover:from-indigo-700 hover:to-violet-700 shadow-sm transition-all"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Nouveau Restaurant</span>
+          </button>
+        }
+      />
 
       {/* Stats Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-3 gap-4 mb-6">
-        <div className="bg-orange-50 rounded-lg p-4 border border-orange-200">
-          <div className="flex items-center gap-2">
-            <UtensilsCrossed className="text-orange-600" size={20} />
-            <span className="text-sm font-medium text-orange-800">Total</span>
-          </div>
-          <p className="text-2xl font-bold text-orange-900 mt-2">{totalCount}</p>
-        </div>
-        <div className="bg-green-50 rounded-lg p-4 border border-green-200">
-          <div className="flex items-center gap-2">
-            <CheckCircle className="text-green-600" size={20} />
-            <span className="text-sm font-medium text-green-800">Validés</span>
-          </div>
-          <p className="text-2xl font-bold text-green-900 mt-2">{activeCount}</p>
-        </div>
-        <div className="bg-yellow-50 rounded-lg p-4 border border-yellow-200">
-          <div className="flex items-center gap-2">
-            <XCircle className="text-yellow-600" size={20} />
-            <span className="text-sm font-medium text-yellow-800">En attente</span>
-          </div>
-          <p className="text-2xl font-bold text-yellow-900 mt-2">{pendingCount}</p>
-        </div>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+        <AdminKpiCard
+          label="Total"
+          value={totalCount}
+          icon={<UtensilsCrossed className="w-5 h-5" />}
+          tone="indigo"
+          active={statusFilter === 'all'}
+          proportion={100}
+          onClick={() => setStatusFilter('all')}
+        />
+        <AdminKpiCard
+          label="Validés"
+          value={activeCount}
+          icon={<CheckCircle className="w-5 h-5" />}
+          tone="emerald"
+          active={statusFilter === 'active'}
+          proportion={pct(activeCount)}
+          onClick={() => setStatusFilter((prev) => (prev === 'active' ? 'all' : 'active'))}
+        />
+        <AdminKpiCard
+          label="En attente"
+          value={pendingCount}
+          icon={<Clock className="w-5 h-5" />}
+          tone="amber"
+          pulse
+          active={statusFilter === 'pending'}
+          proportion={pct(pendingCount)}
+          onClick={() => setStatusFilter((prev) => (prev === 'pending' ? 'all' : 'pending'))}
+        />
       </div>
 
-      <div className="bg-white rounded-lg shadow mb-6">
-        <div className="p-4 border-b border-gray-200">
-          <form onSubmit={handleSearch} className="flex gap-4">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" size={20} />
-              <input
-                type="text"
-                placeholder="Rechercher un restaurant..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-transparent"
-              />
-            </div>
-            <button
-              type="submit"
-              className="px-6 py-2 bg-orange-600 text-white rounded-lg hover:bg-orange-700"
-            >
-              Rechercher
-            </button>
-          </form>
-        </div>
+      <AdminFilterBar
+        searchValue={searchQuery}
+        onSearchChange={(val) => {
+          setSearchQuery(val)
+          setCurrentPage(1)
+        }}
+        searchPlaceholder="Rechercher un restaurant..."
+        pills={[
+          { id: 'all', label: 'Tous', count: restaurants.length },
+          { id: 'active', label: 'Validés', count: activeCount },
+          { id: 'pending', label: 'En attente', count: pendingCount },
+        ]}
+        activePillId={statusFilter}
+        onPillChange={(id) => setStatusFilter(id as 'all' | 'active' | 'pending')}
+        chips={activeChips}
+        onResetAll={() => {
+          setStatusFilter('all')
+          setSearchQuery('')
+          setCurrentPage(1)
+        }}
+      />
 
+      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
         {loading ? (
-          <div className="flex items-center justify-center py-12">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-orange-600"></div>
-          </div>
+          <AdminSkeleton variant="table" count={6} columns={5} />
         ) : error ? (
           <div className="p-6 text-center">
-            <p className="text-red-600">{error}</p>
+            <p className="text-red-600 text-sm">{error}</p>
             <button
+              type="button"
               onClick={loadRestaurants}
-              className="mt-4 px-4 py-2 bg-orange-600 text-white rounded-lg hover:bg-orange-700"
+              className="mt-4 px-4 py-2 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 text-sm font-medium"
             >
               Réessayer
             </button>
           </div>
-        ) : (restaurants || []).length === 0 ? (
-          <div className="p-12 text-center text-gray-500">
-            Aucun restaurant trouvé
-          </div>
+        ) : filteredRestaurants.length === 0 ? (
+          <AdminEmptyState
+            icon={<UtensilsCrossed className="w-6 h-6" />}
+            title="Aucun restaurant trouvé"
+            description="Essayez d'ajuster votre recherche ou vos filtres."
+            action={
+              activeChips.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStatusFilter('all')
+                    setSearchQuery('')
+                    setCurrentPage(1)
+                  }}
+                  className="px-4 py-2 text-sm font-medium bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 transition-colors"
+                >
+                  Réinitialiser les filtres
+                </button>
+              )
+            }
+          />
         ) : (
           <>
             <div className="overflow-x-auto">
@@ -321,13 +385,13 @@ const SuperAdminRestaurantsPage: React.FC = () => {
                     </th>
                   </tr>
                 </thead>
-                <tbody className="bg-white divide-y divide-gray-200">
-                  {(restaurants || []).map((restaurant) => (
-                    <tr key={restaurant.id} className="hover:bg-gray-50">
+                <tbody className="bg-white divide-y divide-gray-100">
+                  {filteredRestaurants.map((restaurant) => (
+                    <tr key={restaurant.id} className="hover:bg-indigo-50/20 transition-colors">
                       <td className="px-6 py-4 whitespace-nowrap">
                         <div className="flex items-center">
-                          <div className="flex-shrink-0 h-10 w-10 bg-orange-100 rounded-full flex items-center justify-center">
-                            <UtensilsCrossed className="text-orange-600" size={20} />
+                          <div className="flex-shrink-0 h-10 w-10 bg-indigo-50 rounded-xl flex items-center justify-center">
+                            <UtensilsCrossed className="text-indigo-600" size={18} />
                           </div>
                           <div className="ml-4">
                             <div className="text-sm font-medium text-gray-900">{restaurant.name}</div>

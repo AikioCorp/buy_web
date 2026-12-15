@@ -91,7 +91,7 @@ export function Navbar() {
           bgColor: 'from-[#7f1119] via-[#b91c28] to-[#7f1119]',
           ctaStyle: 'bg-[#f4d35e] text-[#0f4c2b] hover:bg-[#fae082]',
           buttonText: 'Découvrir',
-          link: '/deals',
+          link: '/deals?section=noel',
         },
         {
           id: 1,

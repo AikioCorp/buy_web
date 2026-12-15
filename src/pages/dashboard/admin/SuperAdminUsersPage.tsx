@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react'
-import { Search, UserPlus, Edit2, Trash2, Shield, ShieldCheck, Store, User as UserIcon, X, Save, Key, LayoutGrid, List, Filter, Bell, Send, Eye, EyeOff, Copy, RefreshCcw, Mail, Info } from 'lucide-react'
-import { usersService, UserData, CreateUserData } from '../../../lib/api/usersService'
+import React, { useState, useEffect, useRef } from 'react'
+import { Users, UserPlus, Edit2, Trash2, Shield, ShieldCheck, Store, User as UserIcon, X, Save, Key, LayoutGrid, List, Bell, Send, Eye, EyeOff, Copy, RefreshCcw, Mail } from 'lucide-react'
+import { usersService, UserData, CreateUserData, UserCounts, UserRoleFilter } from '../../../lib/api/usersService'
 import { notificationsService } from '../../../lib/api/notificationsService'
 import { messagesService } from '../../../lib/api/messagesService'
 import { shopsService } from '../../../lib/api/shopsService'
@@ -10,6 +10,10 @@ import { useConfirm } from '../../../components/ConfirmModal'
 import { usePermissions } from '../../../hooks/usePermissions'
 import { UserInfoModal } from './SuperAdminUsersPage_InfoModal'
 import { useAdminCacheStore } from '../../../stores/adminCacheStore'
+import { AdminPageHeader } from '../../../components/admin/AdminPageHeader'
+import { AdminKpiCard } from '../../../components/admin/AdminKpiCard'
+import { AdminFilterBar, AdminActiveFilterChip, AdminFilterPill } from '../../../components/admin/AdminFilterBar'
+import { AdminSkeleton, AdminEmptyState } from '../../../components/admin/AdminSkeleton'
 
 const SuperAdminUsersPage: React.FC = () => {
   const { showToast } = useToast()
@@ -26,18 +30,26 @@ const SuperAdminUsersPage: React.FC = () => {
   } = usePermissions()
   const { setCache, getCache, clearCache, isFresh } = useAdminCacheStore()
   const [users, setUsers] = useState<UserData[]>([])
-  const [allUsers, setAllUsers] = useState<UserData[]>([]) // Cache de tous les utilisateurs
+  const [counts, setCounts] = useState<UserCounts>({
+    total: 0,
+    active: 0,
+    suspended: 0,
+    clients: 0,
+    vendors: 0,
+    admins: 0,
+    super_admins: 0,
+  })
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
-  const [loadingMore, setLoadingMore] = useState(false)
-  const [hasMoreUsers, setHasMoreUsers] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
   const [totalCount, setTotalCount] = useState(0)
-  const [selectedFilter, setSelectedFilter] = useState<'all' | 'client' | 'vendor' | 'admin' | 'super_admin'>('all')
-  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid') // Nouveau mode de vue
+  const [selectedFilter, setSelectedFilter] = useState<'all' | UserRoleFilter>('all')
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'suspended'>('all')
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid')
+  const requestSeqRef = useRef(0)
   const [editingUser, setEditingUser] = useState<UserData | null>(null)
   const [isEditModalOpen, setIsEditModalOpen] = useState(false)
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
@@ -90,7 +102,7 @@ const SuperAdminUsersPage: React.FC = () => {
   const [userShop, setUserShop] = useState<any>(null)
   const [loadingShop, setLoadingShop] = useState(false)
 
-  const pageSize = 100
+  const pageSize = 24
 
   // Handle Search Debounce
   useEffect(() => {
@@ -99,49 +111,60 @@ const SuperAdminUsersPage: React.FC = () => {
       if (searchQuery.trim() !== debouncedSearchQuery.trim()) {
         setCurrentPage(1)
       }
-    }, 400) // 400ms delay for performance
+    }, 350)
     return () => clearTimeout(timer)
   }, [searchQuery])
 
+  const isDefaultUnfiltered =
+    !debouncedSearchQuery.trim() &&
+    selectedFilter === 'all' &&
+    statusFilter === 'all' &&
+    currentPage === 1
+
   useEffect(() => {
-    // Si pas de recherche -> cache par défaut immédiat, puis refresh en arrière-plan
-    if (!debouncedSearchQuery.trim() && currentPage === 1) {
+    if (isDefaultUnfiltered) {
       const cached = getCache('users')
-      if (cached) {
-        setAllUsers(cached.data)
+      if (cached && Array.isArray(cached.data)) {
         setUsers(cached.data)
         setTotalCount(cached.totalCount)
-        setHasMoreUsers(cached.data.length >= pageSize)
         setLoading(false)
         if (!isFresh('users')) {
           setRefreshing(true)
           loadUsers(true)
+        } else {
+          // Always ensure global counts are loaded from API
+          loadUsers(true)
         }
-      } else {
-        loadUsers()
+        return
       }
-    } else {
-      // S'il y a une recherche, on charge via l'API (le filtrage client-side est déjà en cours instantanément)
-      loadUsers()
     }
-  }, [debouncedSearchQuery])
+    loadUsers(false)
+  }, [debouncedSearchQuery, selectedFilter, statusFilter, currentPage])
 
-  const loadUsers = async (silent = false, append = false, pageOverride?: number) => {
+  const loadUsers = async (silent = false) => {
+    const reqId = ++requestSeqRef.current
     try {
-      if (append) {
-        setLoadingMore(true)
-      } else if (!silent) {
+      if (silent) {
+        setRefreshing(true)
+      } else {
         setLoading(true)
       }
       setError(null)
 
-      const page = pageOverride || currentPage
-      let response
-      if (debouncedSearchQuery.trim()) {
-        response = await usersService.searchUsers(debouncedSearchQuery.trim(), page, pageSize)
-      } else {
-        response = await usersService.getAllUsers(page, pageSize)
-      }
+      const response = await usersService.getAllUsers({
+        page: currentPage,
+        pageSize,
+        search: debouncedSearchQuery.trim() || undefined,
+        role: selectedFilter !== 'all' ? selectedFilter : undefined,
+        isActive:
+          statusFilter === 'active'
+            ? true
+            : statusFilter === 'suspended'
+              ? false
+              : undefined,
+      })
+
+      if (reqId !== requestSeqRef.current) return
 
       if (response.data) {
         let loadedUsers: UserData[] = []
@@ -151,57 +174,30 @@ const SuperAdminUsersPage: React.FC = () => {
           count = response.data.length
         } else if (response.data.results) {
           loadedUsers = response.data.results
-          count = response.data.count || response.data.results.length
+          count = response.data.count ?? response.data.results.length
+          if (response.data.counts) {
+            setCounts(response.data.counts)
+          }
         }
 
+        setUsers(loadedUsers)
         setTotalCount(count)
-        setHasMoreUsers(loadedUsers.length >= pageSize)
-
-        if (append && loadedUsers.length > 0) {
-          // Compute merged list without nested setState
-          const prevUsers = allUsers
-          const existingIds = new Set(prevUsers.map(u => u.id))
-          const uniqueNew = loadedUsers.filter(u => !existingIds.has(u.id))
-          const merged = [...prevUsers, ...uniqueNew]
-          setAllUsers(merged)
-          setUsers(merged)
-          if (!debouncedSearchQuery.trim()) setCache('users', merged, count)
-        } else if (append && loadedUsers.length === 0) {
-          // No more users, rewind page
-          setHasMoreUsers(false)
-          setCurrentPage(p => Math.max(1, p - 1))
-        } else {
-          setAllUsers(loadedUsers)
-          setUsers(loadedUsers)
-          if (!debouncedSearchQuery.trim()) setCache('users', loadedUsers, count)
+        if (isDefaultUnfiltered) {
+          setCache('users', loadedUsers, count)
         }
       }
     } catch (err: any) {
+      if (reqId !== requestSeqRef.current) return
       console.error('Erreur chargement utilisateurs:', err)
-      if (append) {
-        // API returned error (e.g. 400 for invalid page) — stop loading more
-        setHasMoreUsers(false)
-        setCurrentPage(p => Math.max(1, p - 1))
-      } else if (!silent) {
+      if (!silent) {
         setError(err.message || 'Erreur lors du chargement des utilisateurs')
       }
     } finally {
-      setLoading(false)
-      setRefreshing(false)
-      setLoadingMore(false)
+      if (reqId === requestSeqRef.current) {
+        setLoading(false)
+        setRefreshing(false)
+      }
     }
-  }
-
-  const handleLoadMoreUsers = () => {
-    const nextPage = currentPage + 1
-    setCurrentPage(nextPage)
-    loadUsers(false, true, nextPage)
-  }
-
-  const handleSearch = (e: React.FormEvent) => {
-    e.preventDefault()
-    setCurrentPage(1)
-    loadUsers()
   }
 
   const handleEditUser = (user: UserData) => {
@@ -221,7 +217,6 @@ const SuperAdminUsersPage: React.FC = () => {
   }
 
   const applyUpdatedUser = (updatedUser: UserData) => {
-    setAllUsers(prev => prev.map(u => (u.id === updatedUser.id ? { ...u, ...updatedUser } : u)))
     setUsers(prev => prev.map(u => (u.id === updatedUser.id ? { ...u, ...updatedUser } : u)))
   }
 
@@ -285,7 +280,6 @@ const SuperAdminUsersPage: React.FC = () => {
       setActionLoading(true)
       await usersService.deleteUser(userToDelete.id)
       clearCache('users')
-      setAllUsers(prev => prev.filter(u => u.id !== userToDelete.id))
       setUsers(prev => prev.filter(u => u.id !== userToDelete.id))
       setIsDeleteModalOpen(false)
       setUserToDelete(null)
@@ -639,237 +633,329 @@ const SuperAdminUsersPage: React.FC = () => {
     })
   }
 
-  // Instant Zero-Latency Client-Side Filtering
-  const filteredUsers = (allUsers || []).filter(user => {
-    // 1. Role Filter
-    if (selectedFilter === 'super_admin' && !user.is_superuser) return false
-    if (selectedFilter === 'admin' && !(user.is_staff && !user.is_superuser)) return false
-    if (selectedFilter === 'vendor' && !user.is_seller) return false
-    if (selectedFilter === 'client' && (user.is_seller || user.is_staff || user.is_superuser)) return false
+  const displayedUsers = users
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize))
 
-    // 2. Real-time Search Match (before API resolves new matches)
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase().trim()
-      const searchMatch =
-        user.username?.toLowerCase().includes(q) ||
-        user.email?.toLowerCase().includes(q) ||
-        (user.first_name && user.first_name.toLowerCase().includes(q)) ||
-        (user.last_name && user.last_name.toLowerCase().includes(q)) ||
-        (user.phone && user.phone.includes(q))
+  const globalTotal = counts.total || totalCount
+  const globalAdminsTotal = counts.admins + counts.super_admins
+  const pct = (part: number) => (globalTotal > 0 ? Math.round((part / globalTotal) * 100) : 0)
 
-      if (!searchMatch) return false
+  const handleResetFilters = () => {
+    setSearchQuery('')
+    setDebouncedSearchQuery('')
+    setSelectedFilter('all')
+    setStatusFilter('all')
+    setCurrentPage(1)
+  }
+
+  const rolePills: AdminFilterPill[] = [
+    { id: 'all', label: 'Tous', count: globalTotal },
+    { id: 'client', label: 'Clients', count: counts.clients },
+    { id: 'vendor', label: 'Vendeurs', count: counts.vendors },
+    { id: 'admin', label: 'Admins', count: counts.admins },
+    ...(isSuperAdmin
+      ? [{ id: 'super_admin', label: 'Super Admins', count: counts.super_admins }]
+      : []),
+  ]
+
+  const activeChips: AdminActiveFilterChip[] = []
+  if (selectedFilter !== 'all') {
+    const labelMap: Record<string, string> = {
+      client: 'Clients',
+      vendor: 'Vendeurs',
+      admin: 'Admins',
+      super_admin: 'Super Admins',
     }
-
-    return true
-  })
-
-  const totalPages = Math.ceil(totalCount / pageSize)
-
-  // Calculs pour les stats rapides basées sur tous les utilisateurs chargés
-  const activeUsersCount = allUsers.filter(u => u.is_active).length
-  const vendorsCount = allUsers.filter(u => u.is_seller).length
-  const adminsCount = allUsers.filter(u => u.is_staff || u.is_superuser).length
+    activeChips.push({
+      id: 'role',
+      label: `Rôle : ${labelMap[selectedFilter] || selectedFilter}`,
+      onRemove: () => {
+        setSelectedFilter('all')
+        setCurrentPage(1)
+      },
+    })
+  }
+  if (statusFilter !== 'all') {
+    activeChips.push({
+      id: 'status',
+      label: `Statut : ${statusFilter === 'active' ? 'Actifs' : 'Suspendus'}`,
+      onRemove: () => {
+        setStatusFilter('all')
+        setCurrentPage(1)
+      },
+    })
+  }
+  if (searchQuery.trim()) {
+    activeChips.push({
+      id: 'search',
+      label: `Recherche : "${searchQuery.trim()}"`,
+      onRemove: () => {
+        setSearchQuery('')
+        setDebouncedSearchQuery('')
+        setCurrentPage(1)
+      },
+    })
+  }
 
   // Helper pour les couleurs de rôle
   const getRoleColor = (user: UserData) => {
-    if (user.is_superuser) return 'from-purple-500 to-indigo-600'
-    if (user.is_staff) return 'from-red-500 to-orange-500'
-    if (user.is_seller) return 'from-blue-500 to-cyan-500'
-    return 'from-gray-500 to-gray-600'
+    if (user.is_superuser) return 'from-violet-600 to-indigo-600'
+    if (user.is_staff) return 'from-indigo-500 to-violet-500'
+    if (user.is_seller) return 'from-emerald-500 to-teal-500'
+    return 'from-slate-500 to-slate-600'
   }
 
   const getRoleLabel = (user: UserData) => {
-    if (user.is_superuser) return { icon: ShieldCheck, label: 'Super Admin', bg: 'bg-purple-50 text-purple-700' }
-    if (user.is_staff) return { icon: Shield, label: 'Admin', bg: 'bg-red-50 text-red-700' }
-    if (user.is_seller) return { icon: Store, label: 'Vendeur', bg: 'bg-blue-50 text-blue-700' }
-    return { icon: UserIcon, label: 'Client', bg: 'bg-gray-50 text-gray-700' }
+    if (user.is_superuser) return { icon: ShieldCheck, label: 'Super Admin', bg: 'bg-violet-50 text-violet-700' }
+    if (user.is_staff) return { icon: Shield, label: 'Admin', bg: 'bg-indigo-50 text-indigo-700' }
+    if (user.is_seller) return { icon: Store, label: 'Vendeur', bg: 'bg-emerald-50 text-emerald-700' }
+    return { icon: UserIcon, label: 'Client', bg: 'bg-slate-100 text-slate-700' }
   }
 
   return (
-    <div className="space-y-8 min-h-screen bg-gray-50/30 p-4 sm:p-6 lg:p-8 font-sans">
+    <div className="space-y-6 p-4 sm:p-6">
+      <AdminPageHeader
+        icon={<Users className="w-5 h-5" />}
+        title="Utilisateurs"
+        subtitle="Gérez les comptes, rôles et statuts de toute la plateforme."
+        count={globalTotal}
+        countLabel="comptes"
+        onRefresh={() => loadUsers(true)}
+        refreshing={refreshing}
+        actions={
+          canCreateUsers() && (
+            <button
+              type="button"
+              onClick={handleCreateUser}
+              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white rounded-xl shadow-sm transition-all"
+            >
+              <UserPlus className="w-4 h-4" />
+              <span>Créer un utilisateur</span>
+            </button>
+          )
+        }
+      />
 
-      {/* --- HEADER SECTION --- */}
-      <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-6">
-        <div>
-          <h1 className="text-4xl font-extrabold tracking-tight text-gray-900 mb-2">
-            Utilisateurs
-            {refreshing && <span className="ml-2 inline-block w-5 h-5 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin align-middle" />}
-          </h1>
-          <p className="text-lg text-gray-500 font-medium">
-            Gérez l'accès et les permissions de votre écosystème.
-          </p>
+      {error && (
+        <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl text-sm flex items-center justify-between">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => loadUsers(false)}
+            className="text-xs font-semibold underline hover:no-underline"
+          >
+            Réessayer
+          </button>
         </div>
-        <button
-          onClick={handleCreateUser}
-          className="group flex items-center gap-3 px-6 py-3 bg-gray-900 hover:bg-black text-white rounded-2xl transition-all shadow-xl shadow-gray-200 hover:shadow-2xl hover:-translate-y-1"
-        >
-          <div className="bg-white/20 p-1.5 rounded-lg group-hover:bg-white/30 transition-colors">
-            <UserPlus size={20} />
-          </div>
-          <span className="font-bold tracking-wide">Créer un utilisateur</span>
-        </button>
+      )}
+
+      {/* KPI Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <AdminKpiCard
+          label="Total"
+          value={globalTotal}
+          subtitle={`${counts.suspended} suspendu${counts.suspended > 1 ? 's' : ''}`}
+          icon={<Users className="w-5 h-5" />}
+          tone="indigo"
+          active={selectedFilter === 'all' && statusFilter === 'all'}
+          proportion={100}
+          onClick={() => {
+            setSelectedFilter('all')
+            setStatusFilter('all')
+            setCurrentPage(1)
+          }}
+        />
+        <AdminKpiCard
+          label="Actifs"
+          value={counts.active}
+          subtitle={`${pct(counts.active)}% de la base`}
+          icon={<ShieldCheck className="w-5 h-5" />}
+          tone="emerald"
+          active={statusFilter === 'active'}
+          proportion={pct(counts.active)}
+          onClick={() => {
+            setStatusFilter((prev) => (prev === 'active' ? 'all' : 'active'))
+            setCurrentPage(1)
+          }}
+        />
+        <AdminKpiCard
+          label="Vendeurs"
+          value={counts.vendors}
+          subtitle={`${pct(counts.vendors)}% de la base`}
+          icon={<Store className="w-5 h-5" />}
+          tone="blue"
+          active={selectedFilter === 'vendor'}
+          proportion={pct(counts.vendors)}
+          onClick={() => {
+            setSelectedFilter((prev) => (prev === 'vendor' ? 'all' : 'vendor'))
+            setCurrentPage(1)
+          }}
+        />
+        <AdminKpiCard
+          label="Admins"
+          value={globalAdminsTotal}
+          subtitle={
+            isSuperAdmin
+              ? `${counts.admins} admin · ${counts.super_admins} super`
+              : `${counts.admins} administrateur${counts.admins > 1 ? 's' : ''}`
+          }
+          icon={<Shield className="w-5 h-5" />}
+          tone="violet"
+          active={selectedFilter === 'admin' || selectedFilter === 'super_admin'}
+          proportion={pct(globalAdminsTotal)}
+          onClick={() => {
+            setSelectedFilter((prev) => (prev === 'admin' ? 'all' : 'admin'))
+            setCurrentPage(1)
+          }}
+        />
       </div>
 
-      {/* --- PREMIUM STATS CARDS --- */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-        {[
-          { icon: UserIcon, label: "Total Utilisateurs", value: totalCount, color: "text-indigo-600", bg: "bg-indigo-50", ring: "ring-indigo-100", glow: "from-indigo-500/10 to-purple-500/10" },
-          { icon: ShieldCheck, label: "Comptes Actifs", value: activeUsersCount, color: "text-emerald-600", bg: "bg-emerald-50", ring: "ring-emerald-100", glow: "from-emerald-500/10 to-teal-500/10" },
-          { icon: Store, label: "Vendeurs", value: vendorsCount, color: "text-blue-600", bg: "bg-blue-50", ring: "ring-blue-100", glow: "from-blue-500/10 to-cyan-500/10" },
-          { icon: Shield, label: "Administrateurs", value: adminsCount, color: "text-purple-600", bg: "bg-purple-50", ring: "ring-purple-100", glow: "from-purple-500/10 to-pink-500/10" }
-        ].map((stat, idx) => (
-          <div key={idx} className="relative group bg-white/70 backdrop-blur-2xl p-6 rounded-[2rem] shadow-sm hover:shadow-xl transition-all duration-500 overflow-hidden ring-1 ring-black/5 hover:-translate-y-1">
-            <div className={`absolute inset-0 bg-gradient-to-br ${stat.glow} opacity-0 group-hover:opacity-100 transition-opacity duration-500`}></div>
-            <div className="relative flex items-center justify-between">
-              <div>
-                <p className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-1">{stat.label}</p>
-                <h3 className="text-4xl font-black text-gray-900 tracking-tight">{stat.value}</h3>
-              </div>
-              <div className={`p-4 rounded-2xl ${stat.bg} ${stat.color} ring-4 ${stat.ring} shadow-lg shadow-${stat.color.split('-')[1]}-200/50 transform group-hover:scale-110 group-hover:rotate-3 transition-transform duration-500`}>
-                <stat.icon size={28} strokeWidth={2.5} />
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* --- TOOLBAR SECTION --- */}
-      <div className="bg-white/60 backdrop-blur-xl rounded-[2rem] shadow-sm ring-1 ring-black/5 p-3 sm:p-4 transition-all hover:bg-white/80">
-        <div className="flex flex-col xl:flex-row gap-4 justify-between items-center">
-
-          {/* Search Bar */}
-          <div className="w-full xl:max-w-md relative group">
-            <div className="absolute inset-y-0 left-5 flex items-center pointer-events-none text-gray-400 group-focus-within:text-indigo-600 transition-colors">
-              <Search size={20} strokeWidth={2.5} />
-            </div>
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Rechercher par nom, email..."
-              className="pl-14 pr-6 py-4 w-full bg-gray-100/50 hover:bg-gray-100 focus:bg-white border-transparent focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 rounded-2xl transition-all font-semibold text-gray-700 placeholder-gray-400 shadow-inner"
-            />
-          </div>
-
-          <div className="flex flex-col sm:flex-row items-center gap-4 w-full xl:w-auto">
-            {/* Filter Segmented Control */}
-            <div className="flex p-1.5 bg-gray-100/80 rounded-2xl w-full sm:w-auto overflow-x-auto shadow-inner">
-              {(['all', 'client', 'vendor', 'admin'] as const).map((filter) => (
+      {/* Filter Bar */}
+      <AdminFilterBar
+        searchValue={searchQuery}
+        onSearchChange={setSearchQuery}
+        searchPlaceholder="Rechercher par nom, email, pseudo ou téléphone..."
+        pills={rolePills}
+        activePillId={selectedFilter}
+        onPillChange={(id) => {
+          setSelectedFilter(id as 'all' | UserRoleFilter)
+          setCurrentPage(1)
+        }}
+        chips={activeChips}
+        onResetAll={handleResetFilters}
+        rightSlot={
+          <>
+            <div className="inline-flex p-1 bg-gray-100 rounded-xl border border-gray-200/70">
+              {(
+                [
+                  { id: 'all', label: 'Tous' },
+                  { id: 'active', label: `Actifs (${counts.active})` },
+                  { id: 'suspended', label: `Suspendus (${counts.suspended})` },
+                ] as const
+              ).map((opt) => (
                 <button
-                  key={filter}
+                  key={opt.id}
+                  type="button"
                   onClick={() => {
-                    setSelectedFilter(filter as any)
+                    setStatusFilter(opt.id)
                     setCurrentPage(1)
                   }}
-                  className={`flex-1 px-5 py-2.5 rounded-xl text-sm font-bold transition-all duration-300 whitespace-nowrap ${selectedFilter === filter
-                    ? 'bg-white text-indigo-900 shadow-md ring-1 ring-black/5 transform scale-100'
-                    : 'text-gray-500 hover:text-gray-800 hover:bg-gray-200/50 scale-95 hover:scale-100'
-                    }`}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                    statusFilter === opt.id
+                      ? 'bg-white text-indigo-700 shadow-sm'
+                      : 'text-gray-600 hover:text-gray-900'
+                  }`}
                 >
-                  {filter === 'all' && 'Tous'}
-                  {filter === 'client' && 'Clients'}
-                  {filter === 'vendor' && 'Vendeurs'}
-                  {filter === 'admin' && 'Admins'}
+                  {opt.label}
                 </button>
               ))}
             </div>
-
-            <div className="w-px h-8 bg-gray-200 hidden sm:block"></div>
-
-            {/* View Toggle */}
-            <div className="flex p-1.5 bg-gray-100/80 rounded-2xl shadow-inner">
+            <div className="inline-flex p-1 bg-gray-100 rounded-xl border border-gray-200/70">
               <button
+                type="button"
                 onClick={() => setViewMode('grid')}
-                className={`p-2.5 rounded-xl transition-all duration-300 ${viewMode === 'grid' ? 'bg-white shadow-md text-indigo-600 ring-1 ring-black/5' : 'text-gray-400 hover:text-gray-700 hover:bg-gray-200/50'}`}
+                className={`p-1.5 rounded-lg transition-all ${
+                  viewMode === 'grid' ? 'bg-white text-indigo-600 shadow-sm' : 'text-gray-500 hover:text-gray-800'
+                }`}
+                title="Vue grille"
+                aria-label="Vue grille"
               >
-                <LayoutGrid size={20} strokeWidth={2.5} />
+                <LayoutGrid className="w-4 h-4" />
               </button>
               <button
+                type="button"
                 onClick={() => setViewMode('list')}
-                className={`p-2.5 rounded-xl transition-all duration-300 ${viewMode === 'list' ? 'bg-white shadow-md text-indigo-600 ring-1 ring-black/5' : 'text-gray-400 hover:text-gray-700 hover:bg-gray-200/50'}`}
+                className={`p-1.5 rounded-lg transition-all ${
+                  viewMode === 'list' ? 'bg-white text-indigo-600 shadow-sm' : 'text-gray-500 hover:text-gray-800'
+                }`}
+                title="Vue liste"
+                aria-label="Vue liste"
               >
-                <List size={20} strokeWidth={2.5} />
+                <List className="w-4 h-4" />
               </button>
             </div>
-          </div>
-        </div>
-      </div>
+          </>
+        }
+      />
 
-      {/* --- CONTENT SECTION --- */}
-      {loading && allUsers.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-32">
-          <div className="relative w-20 h-20">
-            <div className="absolute inset-0 border-4 border-indigo-100 rounded-full"></div>
-            <div className="absolute inset-0 border-4 border-indigo-600 rounded-full border-t-transparent animate-spin"></div>
-          </div>
-          <p className="mt-8 text-gray-400 font-medium tracking-wide">Chargement de l'espace...</p>
-        </div>
-      ) : filteredUsers.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-20 bg-white rounded-3xl border border-dashed border-gray-200">
-          <div className="p-6 bg-gray-50 rounded-full text-gray-300 mb-4">
-            <UserIcon size={48} />
-          </div>
-          <h3 className="text-xl font-bold text-gray-900">Aucun résultat</h3>
-          <p className="text-gray-400 mt-2">Essayez de modifier vos filtres</p>
-        </div>
+      {/* Content */}
+      {loading ? (
+        <AdminSkeleton variant={viewMode === 'grid' ? 'cards' : 'table'} count={6} />
+      ) : displayedUsers.length === 0 ? (
+        <AdminEmptyState
+          icon={<UserIcon className="w-6 h-6" />}
+          title="Aucun utilisateur trouvé"
+          description="Aucun compte ne correspond aux filtres sélectionnés."
+          action={
+            activeChips.length > 0 && (
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                className="px-4 py-2 text-sm font-medium bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 transition-colors"
+              >
+                Réinitialiser les filtres
+              </button>
+            )
+          }
+        />
       ) : viewMode === 'grid' ? (
-        /* --- GRID VIEW (Modern) --- */
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-6">
-          {filteredUsers.map((user) => {
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
+          {displayedUsers.map((user) => {
             const roleInfo = getRoleLabel(user)
             const gradient = getRoleColor(user)
 
             return (
-              <div key={user.id} className="group relative bg-white/70 backdrop-blur-3xl rounded-[2.5rem] shadow-[0_8px_30px_rgb(0,0,0,0.04)] hover:shadow-[0_20px_40px_rgb(0,0,0,0.1)] hover:-translate-y-2 transition-all duration-500 border border-white/80 overflow-hidden">
-                {/* Dynamic Header Glow */}
-                <div className={`absolute top-0 inset-x-0 h-32 bg-gradient-to-br ${gradient} opacity-20 group-hover:opacity-40 transition-opacity duration-700 blur-2xl`}></div>
-
-                {/* Header Gradient Arc */}
-                <div className={`h-32 bg-gradient-to-br ${gradient} relative`}>
-                  {/* Decorative Elements inside header */}
-                  <div className="absolute top-4 right-4 bg-white/20 backdrop-blur-md rounded-full px-3 py-1 text-white text-[10px] font-black tracking-widest uppercase border border-white/20">
-                    <span className="flex items-center gap-1"><roleInfo.icon size={12} /> {roleInfo.label}</span>
+              <div
+                key={user.id}
+                className="group bg-white rounded-2xl border border-gray-100 shadow-sm hover:shadow-md hover:border-indigo-200/70 transition-all duration-150 overflow-hidden flex flex-col"
+              >
+                <div className="p-4 flex items-start gap-3.5">
+                  <div
+                    className={`w-12 h-12 rounded-xl bg-gradient-to-br ${gradient} flex items-center justify-center text-base font-bold text-white uppercase shrink-0`}
+                  >
+                    {(user.first_name?.[0] || user.username?.[0] || 'U').toUpperCase()}
+                    {(user.last_name?.[0] || user.username?.[1] || '').toUpperCase()}
                   </div>
-                </div>
-
-                {/* Main Content */}
-                <div className="px-6 pb-6 -mt-16 relative flex flex-col items-center">
-                  <div className="relative group-hover:scale-110 group-hover:-translate-y-2 transition-transform duration-500">
-                    <div className="absolute inset-0 bg-white rounded-full blur-md opacity-50"></div>
-                    <div className="w-28 h-28 rounded-[2rem] bg-white p-2 shadow-xl mb-4 relative z-10 rotate-3 group-hover:rotate-0 transition-transform duration-500">
-                      <div className={`w-full h-full rounded-[1.5rem] bg-gradient-to-br ${gradient} flex items-center justify-center text-4xl font-black text-white uppercase tracking-tighter shadow-inner`}>
-                        {user.username?.substring(0, 2) || 'UK'}
-                      </div>
-                    </div>
-                  </div>
-
-                  <h3 className="text-2xl font-black text-gray-900 text-center tracking-tight truncate w-full">{user.username}</h3>
-                  <p className="text-sm font-bold text-gray-400 text-center mb-6 truncate w-full">{displayEmail(user)}</p>
-
-                  <div className="w-full grid grid-cols-2 gap-3 text-center text-xs font-semibold py-4 bg-gray-50/50 rounded-2xl border border-gray-100/50 mb-2">
-                    <div className="flex flex-col items-center justify-center border-r border-gray-200/50">
-                      <p className="text-gray-400 mb-1 tracking-widest uppercase text-[10px]">Statut</p>
-                      <span className={`px-2 py-0.5 rounded-md ${user.is_active ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'} font-bold flex items-center gap-1`}>
-                        <div className={`w-1.5 h-1.5 rounded-full ${user.is_active ? 'bg-green-500' : 'bg-red-500'}`}></div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-sm font-bold text-gray-900 truncate">
+                        {user.first_name || user.last_name
+                          ? `${user.first_name || ''} ${user.last_name || ''}`.trim()
+                          : user.username}
+                      </h3>
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold shrink-0 ${
+                          user.is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'
+                        }`}
+                      >
+                        <span className={`w-1.5 h-1.5 rounded-full ${user.is_active ? 'bg-emerald-500' : 'bg-red-500'}`} />
                         {user.is_active ? 'Actif' : 'Suspendu'}
                       </span>
                     </div>
-                    <div className="flex flex-col items-center justify-center">
-                      <p className="text-gray-400 mb-1 tracking-widest uppercase text-[10px]">Inscrit le</p>
-                      <span className="text-gray-700 font-bold">{new Date(user.date_joined).toLocaleDateString()}</span>
-                    </div>
+                    <p className="text-xs text-gray-500 truncate mt-0.5">@{user.username}</p>
+                    <p className="text-xs text-gray-600 truncate mt-1">{displayEmail(user)}</p>
+                    {user.phone && (
+                      <p className="text-xs text-gray-400 truncate">{user.phone}</p>
+                    )}
                   </div>
+                </div>
 
-                  {/* Actions Overlay */}
-                  <div className="absolute inset-x-0 bottom-0 p-4 translate-y-full opacity-0 group-hover:translate-y-0 group-hover:opacity-100 transition-all duration-300 z-10 bg-gradient-to-t from-white via-white to-transparent pt-12">
+                <div className="px-4 py-3 bg-gray-50/60 border-t border-gray-100 mt-auto flex items-center justify-between gap-2">
+                  <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold ${roleInfo.bg}`}>
+                    <roleInfo.icon className="w-3.5 h-3.5" />
+                    {roleInfo.label}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] text-gray-400 hidden sm:inline">
+                      {formatDate(user.date_joined)}
+                    </span>
                     <button
+                      type="button"
                       onClick={() => handleOpenInfoModal(user)}
-                      className="w-full bg-gray-900 hover:bg-black text-white rounded-2xl shadow-xl p-4 flex items-center justify-center gap-3 transition-all transform hover:scale-[1.02] active:scale-95 group/btn"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border border-gray-200 text-gray-700 hover:border-indigo-300 hover:text-indigo-700 hover:bg-indigo-50/50 transition-colors"
                     >
-                      <div className="bg-white/20 p-1.5 rounded-lg group-hover/btn:rotate-12 transition-transform">
-                        <Eye size={20} />
-                      </div>
-                      <span className="font-bold tracking-wide">Ouvrir le dossier</span>
+                      <Eye className="w-3.5 h-3.5" />
+                      Dossier
                     </button>
                   </div>
                 </div>
@@ -878,101 +964,120 @@ const SuperAdminUsersPage: React.FC = () => {
           })}
         </div>
       ) : (
-        /* --- LIST VIEW (Premium Separated Rows) --- */
-        <div className="w-full overflow-x-auto pb-4">
-          <table className="w-full border-separate border-spacing-y-4">
-            <thead>
-              <tr>
-                <th className="px-6 py-3 text-left text-[10px] font-black text-gray-400 uppercase tracking-widest">Profil</th>
-                <th className="px-6 py-3 text-left text-[10px] font-black text-gray-400 uppercase tracking-widest">Identité</th>
-                <th className="px-6 py-3 text-left text-[10px] font-black text-gray-400 uppercase tracking-widest">Rôle</th>
-                <th className="px-6 py-3 text-left text-[10px] font-black text-gray-400 uppercase tracking-widest">Statut</th>
-                <th className="px-6 py-3 text-left text-[10px] font-black text-gray-400 uppercase tracking-widest">Connexion</th>
-                <th className="px-6 py-3 text-right text-[10px] font-black text-gray-400 uppercase tracking-widest">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredUsers.map((user) => {
-                const roleInfo = getRoleLabel(user)
-                const gradient = getRoleColor(user)
-                return (
-                  <tr key={user.id} className="group bg-white/70 backdrop-blur-lg hover:bg-white shadow-[0_4px_20px_rgb(0,0,0,0.02)] hover:shadow-[0_8px_30px_rgb(0,0,0,0.06)] hover:-translate-y-0.5 transition-all duration-300 relative">
-                    {/* Left Border Accent */}
-                    <td className="w-0 p-0 relative rounded-l-3xl">
-                      <div className={`absolute top-2 bottom-2 left-0 w-1 rounded-r-full bg-gradient-to-b ${gradient} opacity-0 group-hover:opacity-100 transition-opacity`}></div>
-                    </td>
-
-                    <td className="pl-6 pr-4 py-4 whitespace-nowrap rounded-l-3xl">
-                      <div className={`h-12 w-12 rounded-2xl bg-gradient-to-br ${gradient} flex items-center justify-center text-lg font-black text-white shadow-inner group-hover:rotate-6 transition-transform duration-300`}>
-                        {user.username?.substring(0, 1)}
-                      </div>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <div className="font-black text-gray-900 group-hover:text-indigo-600 transition-colors text-base">{user.username}</div>
-                      <div className="text-xs font-bold text-gray-400">{displayEmail(user)}</div>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <div className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold ${roleInfo.bg} ring-1 ring-black/5`}>
-                        <roleInfo.icon size={14} />
-                        {roleInfo.label}
-                      </div>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <div className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold ${user.is_active ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'} ring-1 ring-black/5`}>
-                        <div className={`w-2 h-2 rounded-full ${user.is_active ? 'bg-green-500 animate-pulse' : 'bg-red-500'}`}></div>
-                        {user.is_active ? 'Compte Actif' : 'Suspendu'}
-                      </div>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-xs font-bold text-gray-500">
-                      {user.last_login ? new Date(user.last_login).toLocaleDateString() : 'Jamais'}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-right rounded-r-3xl">
-                      <button
-                        onClick={() => handleOpenInfoModal(user)}
-                        className="inline-flex items-center justify-center w-10 h-10 bg-gray-50 hover:bg-indigo-50 text-gray-400 hover:text-indigo-600 rounded-xl transition-all group-hover:ring-1 ring-indigo-100"
-                        title="Détails du compte"
-                      >
-                        <Eye size={20} strokeWidth={2.5} />
-                      </button>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
+        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead className="bg-gray-50/80 border-b border-gray-100">
+                <tr>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Utilisateur</th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Contact</th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Rôle</th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Statut</th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Inscrit le</th>
+                  <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase tracking-wider">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {displayedUsers.map((user) => {
+                  const roleInfo = getRoleLabel(user)
+                  const gradient = getRoleColor(user)
+                  return (
+                    <tr key={user.id} className="hover:bg-indigo-50/20 transition-colors">
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <div className="flex items-center gap-3">
+                          <div
+                            className={`h-9 w-9 rounded-xl bg-gradient-to-br ${gradient} flex items-center justify-center text-xs font-bold text-white uppercase shrink-0`}
+                          >
+                            {user.username?.substring(0, 2) || 'U'}
+                          </div>
+                          <div>
+                            <div className="text-sm font-semibold text-gray-900">
+                              {user.first_name || user.last_name
+                                ? `${user.first_name || ''} ${user.last_name || ''}`.trim()
+                                : user.username}
+                            </div>
+                            <div className="text-xs text-gray-400">@{user.username}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <div className="text-sm text-gray-700">{displayEmail(user)}</div>
+                        {user.phone && <div className="text-xs text-gray-400">{user.phone}</div>}
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold ${roleInfo.bg}`}>
+                          <roleInfo.icon className="w-3.5 h-3.5" />
+                          {roleInfo.label}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${
+                            user.is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'
+                          }`}
+                        >
+                          <span className={`w-1.5 h-1.5 rounded-full ${user.is_active ? 'bg-emerald-500' : 'bg-red-500'}`} />
+                          {user.is_active ? 'Actif' : 'Suspendu'}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap text-xs text-gray-500">
+                        {formatDate(user.date_joined)}
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap text-right">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenInfoModal(user)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-50 hover:bg-indigo-50 text-gray-700 hover:text-indigo-700 border border-gray-200/80 transition-colors"
+                          title="Détails du compte"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          Dossier
+                        </button>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
-      {/* --- PAGINATION / LOAD MORE --- */}
-      <div className="flex flex-col items-center gap-4 pt-8">
-        <div className="text-sm text-gray-500">
-          {filteredUsers.length} utilisateur{filteredUsers.length > 1 ? 's' : ''} affiché{filteredUsers.length > 1 ? 's' : ''}
-          {totalCount > allUsers.length && ` sur ${totalCount} au total`}
-        </div>
-        <div className="flex items-center gap-3">
+      {/* Pagination */}
+      {!loading && totalCount > 0 && (
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white rounded-2xl border border-gray-100 px-4 py-3 shadow-sm">
+          <p className="text-xs sm:text-sm text-gray-500">
+            Affichage de{' '}
+            <span className="font-semibold text-gray-900">
+              {(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, totalCount)}
+            </span>{' '}
+            sur <span className="font-semibold text-gray-900">{totalCount.toLocaleString('fr-FR')}</span> utilisateur{totalCount > 1 ? 's' : ''}
+          </p>
           {totalPages > 1 && (
-            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-2 flex items-center gap-2">
-              <button onClick={() => setCurrentPage(p => Math.max(1, p - 1))} disabled={currentPage === 1} className="px-4 py-2 hover:bg-gray-50 rounded-xl text-sm font-medium disabled:opacity-50">Précédent</button>
-              <span className="px-4 text-sm font-bold text-gray-900">Page {currentPage} / {totalPages}</span>
-              <button onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))} disabled={currentPage === totalPages} className="px-4 py-2 hover:bg-gray-50 rounded-xl text-sm font-medium disabled:opacity-50">Suivant</button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                disabled={currentPage <= 1}
+                className="px-3.5 py-1.5 rounded-xl border border-gray-200 text-xs sm:text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              >
+                Précédent
+              </button>
+              <span className="px-3 text-xs sm:text-sm font-semibold text-gray-900 tabular-nums">
+                Page {currentPage} / {totalPages}
+              </span>
+              <button
+                type="button"
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                disabled={currentPage >= totalPages}
+                className="px-3.5 py-1.5 rounded-xl border border-gray-200 text-xs sm:text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              >
+                Suivant
+              </button>
             </div>
           )}
-          {hasMoreUsers && (
-            <button
-              onClick={handleLoadMoreUsers}
-              disabled={loadingMore}
-              className="px-6 py-2.5 bg-gradient-to-r from-indigo-600 to-purple-600 text-white rounded-2xl text-sm font-bold hover:from-indigo-700 hover:to-purple-700 transition-all shadow-lg shadow-indigo-200 flex items-center gap-2 disabled:opacity-60"
-            >
-              {loadingMore ? (
-                <span className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-              ) : (
-                <UserIcon size={16} />
-              )}
-              {loadingMore ? 'Chargement...' : 'Charger plus d\'utilisateurs'}
-            </button>
-          )}
         </div>
-      </div>
+      )}
 
       {/* Edit User Modal */}
       {isEditModalOpen && editingUser && (

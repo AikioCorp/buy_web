@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { Percent, Clock, ShoppingCart, Zap, Gift, Tag, ArrowRight, Star, Package } from 'lucide-react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { Percent, Clock, ShoppingCart, Zap, Gift, Tag, ArrowRight } from 'lucide-react'
 import { productsService, Product, isProductAvailableForClient } from '../lib/api/productsService'
+import { homepageService, getActiveFeaturedProducts } from '../lib/api/homepageService'
+import { IS_CHRISTMAS_THEME } from '../config/seasonalTheme'
+import { ChristmasSnow } from '../components/ChristmasSnow'
 import { formatPrice } from '@/lib/utils'
 
 
@@ -60,8 +63,24 @@ const getImageUrl = (product: Product): string | undefined => {
 }
 
 export function DealsPage() {
+  const [searchParams, setSearchParams] = useSearchParams()
   const [products, setProducts] = useState<Product[]>([])
+  const [christmasProducts, setChristmasProducts] = useState<Product[]>([])
   const [loading, setLoading] = useState(true)
+
+  const requestedNoelSection = IS_CHRISTMAS_THEME && searchParams.get('section') === 'noel'
+  const showNoelTab = IS_CHRISTMAS_THEME && christmasProducts.length > 0
+  const isNoelActive = requestedNoelSection && christmasProducts.length > 0
+
+  const handleSelectSection = (nextSection: 'all' | 'noel') => {
+    const nextParams = new URLSearchParams(searchParams)
+    if (nextSection === 'noel') {
+      nextParams.set('section', 'noel')
+    } else {
+      nextParams.delete('section')
+    }
+    setSearchParams(nextParams, { replace: true })
+  }
 
   useEffect(() => {
     loadProducts()
@@ -70,22 +89,31 @@ export function DealsPage() {
   const loadProducts = async () => {
     try {
       setLoading(true)
-      // Utiliser le filtre is_on_promo pour récupérer directement les produits en promotion
-      const response = await productsService.getProducts({ page: 1, limit: 100, is_on_promo: true })
+      // Charger en parallèle les promotions et la sélection Spécial Noël de la homepage
+      const [response, homepageRes] = await Promise.all([
+        productsService.getProducts({ page: 1, limit: 100, is_on_promo: true }),
+        IS_CHRISTMAS_THEME
+          ? homepageService.getHomepageContent().catch(() => ({ data: null }))
+          : Promise.resolve({ data: null }),
+      ])
+
       let allProducts: Product[] = []
-      
       if (response.data?.results && response.data.results.length > 0) {
         allProducts = response.data.results
       } else if (Array.isArray(response.data) && response.data.length > 0) {
         allProducts = response.data as Product[]
       }
-      
+
       // Filtrer côté client aussi pour vérifier la disponibilité et la validité des dates de promo
       const validPromos = allProducts.filter((p) => isProductAvailableForClient(p) && hasRealDiscount(p))
       setProducts(validPromos)
+
+      const activeNoel = getActiveFeaturedProducts(homepageRes.data?.featuredProducts?.noel) as unknown as Product[]
+      setChristmasProducts(activeNoel)
     } catch (error) {
       console.error('DealsPage error:', error)
       setProducts([])
+      setChristmasProducts([])
     } finally {
       setLoading(false)
     }
@@ -142,7 +170,12 @@ export function DealsPage() {
   return (
     <div className="min-h-screen bg-gray-50">
       {/* Hero Section with Countdown */}
-      <div className="bg-gradient-to-br from-red-600 via-orange-500 to-yellow-500 text-white relative overflow-hidden">
+      <div className={`text-white relative overflow-hidden ${
+        isNoelActive
+          ? 'bg-gradient-to-br from-[#7f1119] via-[#b91c28] to-[#0f4c2b]'
+          : 'bg-gradient-to-br from-red-600 via-orange-500 to-yellow-500'
+      }`}>
+        {isNoelActive && <ChristmasSnow variant="subtle" />}
         {/* Animated Background */}
         <div className="absolute inset-0 opacity-20">
           <div className="absolute top-10 left-10 w-32 h-32 bg-white rounded-full blur-3xl animate-pulse"></div>
@@ -152,15 +185,34 @@ export function DealsPage() {
         <div className="container mx-auto px-4 py-16 relative z-10">
           <div className="max-w-4xl mx-auto text-center">
             <div className="inline-flex items-center gap-2 px-4 py-2 bg-white/20 backdrop-blur rounded-full mb-6">
-              <Zap className="w-5 h-5 text-yellow-300" />
-              <span className="font-semibold">Offres limitées</span>
+              {isNoelActive ? (
+                <>
+                  <span>🎄</span>
+                  <span className="font-semibold text-[#f4d35e]">Sélection Fêtes de Fin d’Année</span>
+                </>
+              ) : (
+                <>
+                  <Zap className="w-5 h-5 text-yellow-300" />
+                  <span className="font-semibold">Offres limitées</span>
+                </>
+              )}
             </div>
             
             <h1 className="text-4xl md:text-6xl font-black mb-4">
-              MEGA <span className="text-yellow-300">PROMOTIONS</span>
+              {isNoelActive ? (
+                <>
+                  🎄 SPÉCIAL <span className="text-[#f4d35e]">NOËL</span>
+                </>
+              ) : (
+                <>
+                  MEGA <span className="text-yellow-300">PROMOTIONS</span>
+                </>
+              )}
             </h1>
             <p className="text-xl text-white/90 mb-8">
-              Jusqu'à -70% sur une sélection de produits. Dépêchez-vous !
+              {isNoelActive
+                ? 'Découvrez notre sélection dédiée d’idées cadeaux et offres festives pour Noël !'
+                : "Jusqu'à -70% sur une sélection de produits. Dépêchez-vous !"}
             </p>
             
             {/* Countdown */}
@@ -201,7 +253,155 @@ export function DealsPage() {
         </div>
       </div>
 
+      {/* Onglets de filtre Spécial Noël / Toutes les promotions */}
+      {(showNoelTab || (!loading && requestedNoelSection && christmasProducts.length === 0)) && (
+        <div className="container mx-auto px-4 pt-8">
+          {showNoelTab && (
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => handleSelectSection('noel')}
+                className={`px-5 py-2.5 rounded-full text-sm font-bold transition-all flex items-center gap-2 ${
+                  isNoelActive
+                    ? 'bg-gradient-to-r from-[#7f1119] to-[#b91c28] text-[#f4d35e] shadow-md ring-2 ring-[#f4d35e]/70'
+                    : 'bg-white text-[#7f1119] border border-red-200 hover:bg-red-50'
+                }`}
+              >
+                <span>🎄 Spécial Noël</span>
+                <span className={`text-xs px-2 py-0.5 rounded-full ${isNoelActive ? 'bg-white/20 text-[#f4d35e]' : 'bg-red-100 text-[#7f1119]'}`}>
+                  {christmasProducts.length}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectSection('all')}
+                className={`px-5 py-2.5 rounded-full text-sm font-bold transition-all flex items-center gap-2 ${
+                  !isNoelActive
+                    ? 'bg-[#0f4c2b] text-white shadow-md'
+                    : 'bg-white text-gray-700 border border-gray-200 hover:bg-gray-100'
+                }`}
+              >
+                <Zap className="w-4 h-4" />
+                <span>Toutes les promotions</span>
+                <span className={`text-xs px-2 py-0.5 rounded-full ${!isNoelActive ? 'bg-white/20 text-white' : 'bg-gray-100 text-gray-600'}`}>
+                  {products.length}
+                </span>
+              </button>
+            </div>
+          )}
+
+          {!loading && requestedNoelSection && christmasProducts.length === 0 && (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-sm text-amber-900 flex items-center justify-between gap-3">
+              <span>
+                🎄 La sélection <strong>Spécial Noël</strong> arrive bientôt. En attendant, découvrez toutes nos promotions en cours ci-dessous.
+              </span>
+              <button
+                type="button"
+                onClick={() => handleSelectSection('all')}
+                className="shrink-0 text-xs font-semibold text-[#0f4c2b] hover:underline"
+              >
+                Fermer
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Section dédiée Spécial Noël quand ?section=noel est actif et non vide */}
+      {isNoelActive && (
+        <div className="container mx-auto px-4 pt-8 pb-4">
+          <div className="flex items-center justify-between mb-6">
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 bg-gradient-to-br from-[#7f1119] to-[#b91c28] rounded-xl text-xl shadow-sm border border-[#f4d35e]/50">
+                🎄
+              </div>
+              <div>
+                <h2 className="text-2xl font-bold text-gray-900">Spécial Noël &amp; Idées Cadeaux</h2>
+                <p className="text-gray-500 text-sm">
+                  {christmasProducts.length} produit{christmasProducts.length > 1 ? 's' : ''} sélectionné{christmasProducts.length > 1 ? 's' : ''} pour les fêtes
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleSelectSection('all')}
+              className="flex items-center gap-1.5 text-sm font-medium text-[#0f4c2b] hover:underline"
+            >
+              Voir toutes les promos <ArrowRight size={16} />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-4">
+            {christmasProducts.map((product) => {
+              const hasDiscount = hasRealDiscount(product)
+              const discount = hasDiscount ? getDiscountPercent(product) : 0
+              const originalPrice = getPrice(product)
+              const promoPrice = getPromoPrice(product)
+              const displayPrice = hasDiscount ? promoPrice : originalPrice
+
+              return (
+                <Link
+                  key={product.id}
+                  to={`/products/${product.slug || product.id}`}
+                  className="group bg-white rounded-2xl overflow-hidden shadow-sm hover:shadow-xl border border-[#f4d35e]/40 transition-all duration-300"
+                >
+                  <div className="relative aspect-square bg-gray-100 overflow-hidden">
+                    {getImageUrl(product) ? (
+                      <img
+                        src={getImageUrl(product)}
+                        alt={product.name}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-gray-100 to-gray-200">
+                        <ShoppingCart className="w-12 h-12 text-gray-300" />
+                      </div>
+                    )}
+
+                    {hasDiscount && (
+                      <div className="absolute top-2 left-2 px-2 py-1 bg-red-600 text-white text-xs font-bold rounded-full">
+                        -{discount}%
+                      </div>
+                    )}
+
+                    <div className="absolute top-2 right-2 px-2 py-0.5 bg-gradient-to-r from-[#7f1119] to-[#b91c28] text-[#f4d35e] border border-[#f4d35e]/60 text-[11px] font-bold rounded-full shadow">
+                      🎄 Noël
+                    </div>
+                  </div>
+
+                  <div className="p-4">
+                    <h3 className="font-medium text-gray-900 line-clamp-2 text-sm group-hover:text-[#7f1119] transition-colors">
+                      {product.name}
+                    </h3>
+
+                    <div className="mt-2 flex items-baseline gap-2 flex-wrap">
+                      <span className="font-bold text-lg text-[#0f4c2b]">
+                        {formatPrice(displayPrice)}
+                      </span>
+                      {hasDiscount && (
+                        <span className="text-sm text-gray-400 line-through">
+                          {formatPrice(originalPrice)}
+                        </span>
+                      )}
+                    </div>
+
+                    {hasDiscount && (
+                      <div className="mt-1">
+                        <span className="text-xs text-green-600 font-medium">
+                          Économisez {formatPrice(originalPrice - promoPrice)}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </Link>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Flash Deals Section */}
+      {!isNoelActive && (
       <div className="container mx-auto px-4 py-12">
         <div className="flex items-center justify-between mb-8">
           <div className="flex items-center gap-3">
@@ -307,6 +507,7 @@ export function DealsPage() {
           </div>
         )}
       </div>
+      )}
 
       {/* Banner */}
       <div className="container mx-auto px-4 py-8">
@@ -334,6 +535,7 @@ export function DealsPage() {
       </div>
 
       {/* All Deals */}
+      {!isNoelActive && (
       <div className="container mx-auto px-4 py-12">
         <div className="flex items-center gap-3 mb-8">
           <div className="p-2 bg-green-100 rounded-lg">
@@ -399,6 +601,7 @@ export function DealsPage() {
           </div>
         )}
       </div>
+      )}
     </div>
   )
 }

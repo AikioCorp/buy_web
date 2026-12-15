@@ -1,16 +1,20 @@
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import {
   Search, ShoppingBag, Eye, X, Truck, CheckCircle, XCircle, Clock, Package,
   ArrowRightLeft, Store, AlertTriangle, Loader2, RefreshCw, Phone, MapPin,
-  CreditCard, Edit, Plus, Minus, Trash2, Save
+  CreditCard, Edit, Plus, Minus, Trash2, Save, EyeOff
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
-import { ordersService, Order, OrderStatus } from '../../../lib/api/ordersService'
+import { ordersService, Order, OrderStatus, OrderStatusCounts } from '../../../lib/api/ordersService'
 import { shopsService } from '../../../lib/api/shopsService'
 import { useToast } from '../../../components/Toast'
 import { usePermissions } from '../../../hooks/usePermissions'
 import { useAdminCacheStore } from '../../../stores/adminCacheStore'
 import { apiClient } from '../../../lib/api'
+import { AdminPageHeader } from '../../../components/admin/AdminPageHeader'
+import { AdminKpiCard } from '../../../components/admin/AdminKpiCard'
+import { AdminFilterBar, AdminActiveFilterChip } from '../../../components/admin/AdminFilterBar'
+import { AdminSkeleton, AdminEmptyState } from '../../../components/admin/AdminSkeleton'
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? ''
 
@@ -103,15 +107,27 @@ const SuperAdminOrdersPage: React.FC = () => {
     canCancelOrders,
     isSuperAdmin
   } = usePermissions()
-  const { setCache, getCache, isFresh } = useAdminCacheStore()
+  const { setCache, getCache, clearCache, isFresh } = useAdminCacheStore()
   const [orders, setOrders] = useState<Order[]>([])
   const [shops, setShops] = useState<Shop[]>([])
   const [loading, setLoading] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
   const [totalCount, setTotalCount] = useState(0)
   const [selectedStatus, setSelectedStatus] = useState<OrderStatus | ''>('')
+  const [hideCancelled, setHideCancelled] = useState(false)
+  const [statusCounts, setStatusCounts] = useState<OrderStatusCounts>({
+    all: 0,
+    pending: 0,
+    processing: 0,
+    shipped: 0,
+    delivered: 0,
+    cancelled: 0,
+  })
+  const requestSeqRef = useRef(0)
 
   // Modals
   const [isViewModalOpen, setIsViewModalOpen] = useState(false)
@@ -164,37 +180,64 @@ const SuperAdminOrdersPage: React.FC = () => {
   }
 
   useEffect(() => {
-    const cached = getCache('orders')
-    if (cached) {
-      setOrders(cached.data)
-      setTotalCount(cached.totalCount)
-      setLoading(false)
-      if (!isFresh('orders')) loadOrders(true)
-    } else {
-      loadOrders()
-    }
     loadShops()
   }, [])
 
   useEffect(() => {
-    // Only reload silently if we already have orders
-    loadOrders(orders.length > 0)
-  }, [currentPage, searchQuery, selectedStatus, selectedShopId])
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchQuery)
+      if (searchQuery.trim() !== debouncedSearch.trim()) {
+        setCurrentPage(1)
+      }
+    }, 350)
+    return () => clearTimeout(timer)
+  }, [searchQuery])
+
+  const isDefaultUnfilteredOrders =
+    currentPage === 1 &&
+    !debouncedSearch.trim() &&
+    !selectedStatus &&
+    !selectedShopId &&
+    !hideCancelled
+
+  useEffect(() => {
+    if (isDefaultUnfilteredOrders) {
+      const cached = getCache('orders')
+      if (cached && Array.isArray(cached.data)) {
+        setOrders(cached.data)
+        setTotalCount(cached.totalCount)
+        setLoading(false)
+        if (!isFresh('orders')) {
+          loadOrders(true)
+        } else {
+          loadOrders(true)
+        }
+        return
+      }
+    }
+    loadOrders(false)
+  }, [currentPage, debouncedSearch, selectedStatus, selectedShopId, hideCancelled])
 
   const loadOrders = async (silent = false) => {
+    const reqId = ++requestSeqRef.current
     try {
-      if (!silent) setLoading(true)
+      if (silent) {
+        setRefreshing(true)
+      } else {
+        setLoading(true)
+      }
       setError(null)
 
       const response = await ordersService.getAllOrdersAdmin({
         page: currentPage,
+        page_size: pageSize,
         status: selectedStatus || undefined,
-        search: searchQuery || undefined,
-        store_id: selectedShopId || undefined
+        search: debouncedSearch.trim() || undefined,
+        store_id: selectedShopId || undefined,
+        hide_cancelled: hideCancelled,
       })
 
-      console.log('Orders response:', response)
-      console.log('Orders response.data:', response.data)
+      if (reqId !== requestSeqRef.current) return
 
       if (response.data) {
         const responseData = response.data as any
@@ -203,40 +246,41 @@ const SuperAdminOrdersPage: React.FC = () => {
           actualData = responseData.data
         }
 
+        let nextOrders: Order[] = []
+        let nextTotal = 0
+
         if (Array.isArray(actualData)) {
-          console.log('Orders array:', actualData.length)
-          setOrders(actualData)
-          setTotalCount(actualData.length)
+          nextOrders = actualData
+          nextTotal = actualData.length
         } else if (actualData.results && Array.isArray(actualData.results)) {
-          console.log('Orders results:', actualData.results.length, 'total:', actualData.count)
-          setOrders(actualData.results)
-          setTotalCount(actualData.count || actualData.results.length)
+          nextOrders = actualData.results
+          nextTotal = actualData.count ?? actualData.results.length
         } else if (actualData.orders && Array.isArray(actualData.orders)) {
-          console.log('Orders from orders key:', actualData.orders.length)
-          setOrders(actualData.orders)
-          setTotalCount(actualData.total || actualData.orders.length)
-        } else {
-          console.log('No orders found, data structure:', actualData)
-          // Try to find orders in any array property
-          const possibleArrays = Object.values(actualData).filter(v => Array.isArray(v))
-          if (possibleArrays.length > 0 && (possibleArrays[0] as any[]).length > 0) {
-            console.log('Found orders in alternative array:', (possibleArrays[0] as any[]).length)
-            setOrders(possibleArrays[0] as Order[])
-            setTotalCount((possibleArrays[0] as any[]).length)
-          } else {
-            setOrders([])
-            setTotalCount(0)
-          }
+          nextOrders = actualData.orders
+          nextTotal = actualData.total ?? actualData.orders.length
+        }
+
+        setOrders(nextOrders)
+        setTotalCount(nextTotal)
+
+        if (actualData?.status_counts) {
+          setStatusCounts(actualData.status_counts)
+        }
+
+        // Only cache the freshly fetched default unfiltered page
+        if (isDefaultUnfilteredOrders) {
+          setCache('orders', nextOrders, nextTotal)
         }
       }
-
-      // Cache the orders
-      setCache('orders', orders, totalCount)
     } catch (err: any) {
+      if (reqId !== requestSeqRef.current) return
       console.error('Erreur API:', err)
       if (!silent) setError(err.message || 'Erreur lors du chargement des commandes')
     } finally {
-      if (!silent) setLoading(false)
+      if (reqId === requestSeqRef.current) {
+        setLoading(false)
+        setRefreshing(false)
+      }
     }
   }
 
@@ -596,141 +640,242 @@ const SuperAdminOrdersPage: React.FC = () => {
   ]
 
   return (
-    <div className="max-w-7xl mx-auto">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between mb-8">
-        <div>
-          <h1 className="text-3xl font-bold text-gray-900">Gestion des Commandes</h1>
-          <p className="text-gray-500 mt-1">
-            Gérez et suivez toutes les commandes de la plateforme
-          </p>
-        </div>
-        <div className="mt-4 md:mt-0 flex items-center gap-3">
-          <button
-            onClick={() => loadOrders()}
-            className="px-4 py-2 bg-white border border-gray-300 rounded-xl text-gray-700 hover:bg-gray-50 flex items-center gap-2 transition-colors"
-          >
-            <RefreshCw size={18} className={loading ? 'animate-spin' : ''} />
-            Actualiser
-          </button>
-        </div>
-      </div>
+    <div className="max-w-7xl mx-auto space-y-6">
+        <AdminPageHeader
+          icon={<ShoppingBag className="w-5 h-5" />}
+          title="Gestion des Commandes"
+          subtitle="Suivez, filtrez et gérez toutes les commandes de la plateforme."
+          count={statusCounts.all || totalCount}
+          countLabel="commandes"
+          onRefresh={() => loadOrders(true)}
+          refreshing={refreshing}
+        />
 
-      {/* Stats Cards - Clickable to filter */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
-        {([
-          { key: '' as const, label: 'Total', value: totalCount, gradient: 'from-blue-500 to-blue-600', light: 'text-blue-100', ring: 'ring-blue-300', icon: <ShoppingBag size={24} /> },
-          { key: 'pending' as const, label: 'En attente', value: (orders || []).filter(o => o.status === 'pending').length, gradient: 'from-yellow-500 to-orange-500', light: 'text-yellow-100', ring: 'ring-yellow-300', icon: <Clock size={24} /> },
-          { key: 'processing' as const, label: 'Préparation', value: (orders || []).filter(o => o.status === 'processing').length, gradient: 'from-purple-500 to-purple-600', light: 'text-purple-100', ring: 'ring-purple-300', icon: <Package size={24} /> },
-          { key: 'shipped' as const, label: 'Expédiées', value: (orders || []).filter(o => o.status === 'shipped').length, gradient: 'from-indigo-500 to-indigo-600', light: 'text-indigo-100', ring: 'ring-indigo-300', icon: <Truck size={24} /> },
-          { key: 'delivered' as const, label: 'Livrées', value: (orders || []).filter(o => o.status === 'delivered').length, gradient: 'from-green-500 to-emerald-600', light: 'text-green-100', ring: 'ring-green-300', icon: <CheckCircle size={24} /> },
-        ]).map(card => (
-          <button
-            key={card.key}
-            onClick={() => { setSelectedStatus(card.key as OrderStatus | ''); setCurrentPage(1) }}
-            className={`bg-gradient-to-br ${card.gradient} rounded-2xl p-5 text-white shadow-lg text-left transition-all hover:scale-105 hover:shadow-xl ${selectedStatus === card.key ? `ring-4 ${card.ring} scale-105` : ''}`}
-          >
-            <div className="flex items-center justify-between">
-              <div>
-                <p className={`${card.light} text-sm font-medium`}>{card.label}</p>
-                <p className="text-3xl font-bold mt-1">{card.value}</p>
-              </div>
-              <div className="w-12 h-12 bg-white/20 rounded-xl flex items-center justify-center">
-                {card.icon}
-              </div>
-            </div>
-          </button>
-        ))}
-      </div>
-
-      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 mb-6">
-        {/* Filters */}
-        <div className="p-5 border-b border-gray-100">
-          <div className="flex flex-col lg:flex-row gap-4">
-            <form onSubmit={handleSearch} className="flex-1">
-              <div className="relative">
-                <Search className="absolute left-4 top-1/2 transform -translate-y-1/2 text-gray-400" size={20} />
-                <input
-                  type="text"
-                  placeholder="Rechercher par n° commande, client..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-12 pr-4 py-3 bg-gray-50 border-0 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:bg-white transition-all"
-                />
-              </div>
-            </form>
-
-            <div className="flex gap-3">
-              {/* Filtre par boutique */}
-              <select
-                value={selectedShopId || ''}
-                onChange={(e) => {
-                  setSelectedShopId(e.target.value ? parseInt(e.target.value) : null)
+        {/* White Clickable KPI Cards */}
+        {(() => {
+          const allTotal = statusCounts.all || totalCount
+          const pct = (part: number) => (allTotal > 0 ? Math.round((part / allTotal) * 100) : 0)
+          return (
+            <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
+              <AdminKpiCard
+                label="Total"
+                value={allTotal}
+                subtitle={statusCounts.cancelled > 0 ? `${statusCounts.cancelled} annulée${statusCounts.cancelled > 1 ? 's' : ''}` : undefined}
+                icon={<ShoppingBag className="w-5 h-5" />}
+                tone="indigo"
+                active={selectedStatus === ''}
+                proportion={100}
+                onClick={() => {
+                  setSelectedStatus('')
                   setCurrentPage(1)
                 }}
-                className="px-4 py-3 bg-gray-50 border-0 rounded-xl focus:ring-2 focus:ring-indigo-500 text-gray-700 min-w-[180px]"
-              >
-                <option value="">🏪 Toutes les boutiques</option>
-                {shops.map(shop => (
-                  <option key={shop.id} value={shop.id}>{shop.name}</option>
-                ))}
-              </select>
-
-              {/* Filtre par statut */}
-              <select
-                value={selectedStatus}
-                onChange={(e) => {
-                  setSelectedStatus(e.target.value as OrderStatus | '')
+              />
+              <AdminKpiCard
+                label="En attente"
+                value={statusCounts.pending}
+                icon={<Clock className="w-5 h-5" />}
+                tone="amber"
+                pulse
+                active={selectedStatus === 'pending'}
+                proportion={pct(statusCounts.pending)}
+                onClick={() => {
+                  setSelectedStatus((prev) => (prev === 'pending' ? '' : 'pending'))
                   setCurrentPage(1)
                 }}
-                className="px-4 py-3 bg-gray-50 border-0 rounded-xl focus:ring-2 focus:ring-indigo-500 text-gray-700 min-w-[160px]"
-              >
-                {statusOptions.map(option => (
-                  <option key={option.value} value={option.value}>{option.label}</option>
-                ))}
-              </select>
+              />
+              <AdminKpiCard
+                label="En préparation"
+                value={statusCounts.processing}
+                icon={<Package className="w-5 h-5" />}
+                tone="violet"
+                active={selectedStatus === 'processing'}
+                proportion={pct(statusCounts.processing)}
+                onClick={() => {
+                  setSelectedStatus((prev) => (prev === 'processing' ? '' : 'processing'))
+                  setCurrentPage(1)
+                }}
+              />
+              <AdminKpiCard
+                label="Expédiées"
+                value={statusCounts.shipped}
+                icon={<Truck className="w-5 h-5" />}
+                tone="blue"
+                active={selectedStatus === 'shipped'}
+                proportion={pct(statusCounts.shipped)}
+                onClick={() => {
+                  setSelectedStatus((prev) => (prev === 'shipped' ? '' : 'shipped'))
+                  setCurrentPage(1)
+                }}
+              />
+              <AdminKpiCard
+                label="Livrées"
+                value={statusCounts.delivered}
+                icon={<CheckCircle className="w-5 h-5" />}
+                tone="emerald"
+                active={selectedStatus === 'delivered'}
+                proportion={pct(statusCounts.delivered)}
+                onClick={() => {
+                  setSelectedStatus((prev) => (prev === 'delivered' ? '' : 'delivered'))
+                  setCurrentPage(1)
+                }}
+              />
             </div>
-          </div>
-        </div>
+          )
+        })()}
 
+        {/* Filter Bar */}
+        {(() => {
+          const orderChips: AdminActiveFilterChip[] = []
+          if (selectedStatus) {
+            const label = statusOptions.find((o) => o.value === selectedStatus)?.label || selectedStatus
+            orderChips.push({
+              id: 'status',
+              label: `Statut : ${label}`,
+              onRemove: () => {
+                setSelectedStatus('')
+                setCurrentPage(1)
+              },
+            })
+          }
+          if (selectedShopId) {
+            const shopName = shops.find((s) => s.id === selectedShopId)?.name || `#${selectedShopId}`
+            orderChips.push({
+              id: 'shop',
+              label: `Boutique : ${shopName}`,
+              onRemove: () => {
+                setSelectedShopId(null)
+                setCurrentPage(1)
+              },
+            })
+          }
+          if (hideCancelled) {
+            orderChips.push({
+              id: 'hide_cancelled',
+              label: 'Annulées masquées',
+              onRemove: () => {
+                setHideCancelled(false)
+                setCurrentPage(1)
+              },
+            })
+          }
+          if (searchQuery.trim()) {
+            orderChips.push({
+              id: 'search',
+              label: `Recherche : "${searchQuery.trim()}"`,
+              onRemove: () => {
+                setSearchQuery('')
+                setDebouncedSearch('')
+                setCurrentPage(1)
+              },
+            })
+          }
+
+          return (
+            <AdminFilterBar
+              searchValue={searchQuery}
+              onSearchChange={(val) => {
+                setSearchQuery(val)
+                setCurrentPage(1)
+              }}
+              searchPlaceholder="Rechercher par #572, n° commande, nom client ou téléphone..."
+              pills={[
+                { id: '', label: 'Toutes', count: statusCounts.all },
+                { id: 'pending', label: 'En attente', count: statusCounts.pending },
+                { id: 'processing', label: 'En préparation', count: statusCounts.processing },
+                { id: 'shipped', label: 'Expédiées', count: statusCounts.shipped },
+                { id: 'delivered', label: 'Livrées', count: statusCounts.delivered },
+                { id: 'cancelled', label: 'Annulées', count: statusCounts.cancelled },
+              ]}
+              activePillId={selectedStatus}
+              onPillChange={(id) => {
+                setSelectedStatus(id as OrderStatus | '')
+                setCurrentPage(1)
+              }}
+              chips={orderChips}
+              onResetAll={() => {
+                setSelectedStatus('')
+                setSelectedShopId(null)
+                setHideCancelled(false)
+                setSearchQuery('')
+                setDebouncedSearch('')
+                setCurrentPage(1)
+              }}
+              rightSlot={
+                <>
+                  <select
+                    value={selectedShopId || ''}
+                    onChange={(e) => {
+                      setSelectedShopId(e.target.value ? parseInt(e.target.value, 10) : null)
+                      setCurrentPage(1)
+                    }}
+                    className="px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 text-xs sm:text-sm text-gray-700 min-w-[170px]"
+                  >
+                    <option value="">Toutes les boutiques</option>
+                    {shops.map(shop => (
+                      <option key={shop.id} value={shop.id}>{shop.name}</option>
+                    ))}
+                  </select>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHideCancelled((prev) => !prev)
+                      setCurrentPage(1)
+                    }}
+                    className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium border transition-colors ${
+                      hideCancelled
+                        ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                        : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
+                    }`}
+                  >
+                    <EyeOff className="w-4 h-4" />
+                    <span>Masquer les annulées</span>
+                  </button>
+                </>
+              }
+            />
+          )
+        })()}
+
+      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 mb-6 overflow-hidden">
         {loading ? (
-          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-            <div className="p-4 border-b border-gray-50 flex space-x-4 animate-pulse">
-              <div className="h-4 bg-gray-200 rounded w-8"></div>
-              <div className="h-4 bg-gray-200 rounded w-1/4"></div>
-              <div className="h-4 bg-gray-200 rounded w-1/4"></div>
-              <div className="h-4 bg-gray-200 rounded w-24"></div>
-              <div className="h-4 bg-gray-200 rounded w-20"></div>
-            </div>
-            <div className="divide-y divide-gray-50">
-              {[...Array(pageSize)].map((_, i) => (
-                <div key={i} className="flex items-center space-x-4 animate-pulse p-4">
-                  <div className="h-4 bg-gray-100 rounded w-8"></div>
-                  <div className="h-10 bg-gray-100 rounded-lg flex-1"></div>
-                  <div className="h-4 bg-gray-100 rounded w-24 hidden sm:block"></div>
-                  <div className="h-8 bg-gray-200 rounded-full w-24"></div>
-                  <div className="h-4 bg-gray-200 rounded w-20 font-bold"></div>
-                </div>
-              ))}
-            </div>
-          </div>
+          <AdminSkeleton variant="list" count={8} />
         ) : error ? (
           <div className="p-12 text-center">
-            <XCircle className="w-16 h-16 text-red-300 mx-auto mb-4" />
-            <p className="text-red-600 font-medium">{error}</p>
+            <XCircle className="w-12 h-12 text-red-300 mx-auto mb-3" />
+            <p className="text-red-600 font-medium text-sm">{error}</p>
             <button
-              onClick={() => loadOrders()}
-              className="mt-4 px-6 py-2 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 transition-colors"
+              type="button"
+              onClick={() => loadOrders(false)}
+              className="mt-4 px-5 py-2 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 transition-colors text-sm font-medium"
             >
               Réessayer
             </button>
           </div>
         ) : (orders || []).length === 0 ? (
-          <div className="p-16 text-center">
-            <ShoppingBag className="w-16 h-16 text-gray-300 mx-auto mb-4" />
-            <p className="text-gray-500 text-lg">Aucune commande trouvée</p>
-            <p className="text-gray-400 text-sm mt-1">Les commandes apparaîtront ici</p>
-          </div>
+          <AdminEmptyState
+            icon={<ShoppingBag className="w-6 h-6" />}
+            title="Aucune commande trouvée"
+            description="Aucune commande ne correspond aux filtres sélectionnés."
+            action={
+              (selectedStatus || selectedShopId || hideCancelled || searchQuery.trim()) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedStatus('')
+                    setSelectedShopId(null)
+                    setHideCancelled(false)
+                    setSearchQuery('')
+                    setDebouncedSearch('')
+                    setCurrentPage(1)
+                  }}
+                  className="px-4 py-2 text-sm font-medium bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 transition-colors"
+                >
+                  Réinitialiser les filtres
+                </button>
+              )
+            }
+          />
         ) : (
           <>
             {/* Orders List */}

@@ -94,11 +94,21 @@ function buildOrderRequestOptions(options?: OrderRequestOptions): RequestInit | 
   return key ? { headers: { 'Idempotency-Key': key } } : undefined;
 }
 
+export interface OrderStatusCounts {
+  all: number;
+  pending: number;
+  processing: number;
+  shipped: number;
+  delivered: number;
+  cancelled: number;
+}
+
 export interface OrdersListResponse {
   count: number;
   next: string | null;
   previous: string | null;
   results: Order[];
+  status_counts?: OrderStatusCounts;
 }
 
 export const ordersService = {
@@ -318,18 +328,22 @@ export const ordersService = {
    */
   async getAllOrdersAdmin(params?: {
     page?: number;
+    page_size?: number;
     status?: OrderStatus;
     search?: string;
     store_id?: number;
     product_id?: number;
+    hide_cancelled?: boolean;
   }) {
     try {
       const queryParams = new URLSearchParams();
       if (params?.page) queryParams.append('page', params.page.toString());
+      if (params?.page_size) queryParams.append('page_size', params.page_size.toString());
       if (params?.status) queryParams.append('status', params.status);
       if (params?.search) queryParams.append('search', params.search);
+      if (params?.store_id) queryParams.append('store_id', params.store_id.toString());
+      if (params?.hide_cancelled) queryParams.append('hide_cancelled', 'true');
 
-      // Utiliser l'endpoint standard - le backend doit être modifié pour les admins
       const endpoint = `/api/orders/${queryParams.toString() ? `?${queryParams}` : ''}`;
       const response = await apiClient.get<OrdersListResponse | Order[]>(endpoint);
 

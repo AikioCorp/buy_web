@@ -1,8 +1,14 @@
 import React, { useState, useEffect } from 'react'
-import { Search, FolderTree, Edit2, Trash2, X, Save, Plus, Star, ChevronRight, Upload, Loader2, RefreshCw, Package, MoreVertical } from 'lucide-react'
+import { FolderTree, Edit2, Trash2, X, Save, Plus, Star, ChevronRight, Upload, Loader2, Layers, GitBranch, Package, MoreVertical } from 'lucide-react'
 import { categoriesService, Category, CreateCategoryData } from '../../../lib/api/categoriesService'
 import { useToast } from '../../../components/Toast'
 import { usePermissions } from '../../../hooks/usePermissions'
+import { AdminPageHeader } from '../../../components/admin/AdminPageHeader'
+import { AdminKpiCard } from '../../../components/admin/AdminKpiCard'
+import { AdminFilterBar, AdminActiveFilterChip } from '../../../components/admin/AdminFilterBar'
+import { AdminSkeleton, AdminEmptyState } from '../../../components/admin/AdminSkeleton'
+
+type CategoryFilter = 'all' | 'featured' | 'main' | 'sub'
 
 const SuperAdminCategoriesPage: React.FC = () => {
   const { showToast } = useToast()
@@ -15,8 +21,10 @@ const SuperAdminCategoriesPage: React.FC = () => {
   } = usePermissions()
   const [categories, setCategories] = useState<Category[]>([])
   const [loading, setLoading] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all')
   const [editingCategory, setEditingCategory] = useState<Category | null>(null)
   const [isEditModalOpen, setIsEditModalOpen] = useState(false)
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
@@ -215,94 +223,173 @@ const SuperAdminCategoriesPage: React.FC = () => {
   }
 
   const flatCategories = flattenCategories(categories || [])
-  const filteredCategories = searchQuery
-    ? flatCategories.filter(cat => 
-        cat.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        cat.slug.toLowerCase().includes(searchQuery.toLowerCase())
-      )
-    : flatCategories
+  const featuredCount = flatCategories.filter(c => c.en_vedette).length
+  const mainCount = flatCategories.filter(c => c.level === 0 && !c.parent).length
+  const subCount = flatCategories.length - mainCount
+  const pct = (part: number) => (flatCategories.length > 0 ? Math.round((part / flatCategories.length) * 100) : 0)
+
+  const filteredCategories = flatCategories.filter((cat) => {
+    if (categoryFilter === 'featured' && !cat.en_vedette) return false
+    if (categoryFilter === 'main' && (cat.level > 0 || Boolean(cat.parent))) return false
+    if (categoryFilter === 'sub' && cat.level === 0 && !cat.parent) return false
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase().trim()
+      if (!cat.name.toLowerCase().includes(q) && !cat.slug.toLowerCase().includes(q)) return false
+    }
+    return true
+  })
+
+  const activeChips: AdminActiveFilterChip[] = []
+  if (categoryFilter !== 'all') {
+    const labels: Record<CategoryFilter, string> = {
+      all: 'Toutes',
+      featured: 'En vedette',
+      main: 'Principales',
+      sub: 'Sous-catégories',
+    }
+    activeChips.push({
+      id: 'filter',
+      label: `Filtre : ${labels[categoryFilter]}`,
+      onRemove: () => setCategoryFilter('all'),
+    })
+  }
+  if (searchQuery.trim()) {
+    activeChips.push({
+      id: 'search',
+      label: `Recherche : "${searchQuery.trim()}"`,
+      onRemove: () => setSearchQuery(''),
+    })
+  }
 
   // Get parent categories for select
   const parentCategories = (categories || []).filter(cat => !cat.parent)
 
   return (
     <div className="space-y-6 p-4 md:p-6">
-      {/* Header */}
-      <div className="relative overflow-hidden bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 rounded-3xl p-8 text-white">
-        <div className="absolute top-0 right-0 w-64 h-64 bg-white/10 rounded-full -translate-y-32 translate-x-32"></div>
-        <div className="absolute bottom-0 left-0 w-48 h-48 bg-white/10 rounded-full translate-y-24 -translate-x-24"></div>
-        <div className="relative z-10">
-          <div className="flex items-center gap-4 mb-4">
-            <div className="w-16 h-16 rounded-2xl bg-white/20 backdrop-blur-sm flex items-center justify-center">
-              <FolderTree className="w-8 h-8 text-white" />
-            </div>
-            <div>
-              <h1 className="text-3xl font-bold">Gestion des Catégories</h1>
-              <p className="text-white/80 mt-1">Organisez vos produits par catégories</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-4 mt-6">
-            <div className="bg-white/20 backdrop-blur-sm px-4 py-2 rounded-xl">
-              <span className="font-medium">{flatCategories.length} catégories</span>
-            </div>
-            <div className="bg-white/20 backdrop-blur-sm px-4 py-2 rounded-xl">
-              <span className="font-medium">{flatCategories.filter(c => c.en_vedette).length} en vedette</span>
-            </div>
-          </div>
-        </div>
+      <AdminPageHeader
+        icon={<FolderTree className="w-5 h-5" />}
+        title="Gestion des Catégories"
+        subtitle="Organisez vos produits par catégories principales et sous-catégories."
+        count={flatCategories.length}
+        countLabel="catégories"
+        onRefresh={async () => {
+          setRefreshing(true)
+          await loadCategories()
+          setRefreshing(false)
+        }}
+        refreshing={refreshing}
+        actions={
+          canCreateCategories() && (
+            <button
+              type="button"
+              onClick={handleCreateCategory}
+              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold bg-gradient-to-r from-indigo-600 to-violet-600 text-white rounded-xl hover:from-indigo-700 hover:to-violet-700 shadow-sm transition-all"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Nouvelle catégorie</span>
+            </button>
+          )
+        }
+      />
+
+      {/* KPI Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <AdminKpiCard
+          label="Total"
+          value={flatCategories.length}
+          icon={<FolderTree className="w-5 h-5" />}
+          tone="indigo"
+          active={categoryFilter === 'all'}
+          proportion={100}
+          onClick={() => setCategoryFilter('all')}
+        />
+        <AdminKpiCard
+          label="En vedette"
+          value={featuredCount}
+          icon={<Star className="w-5 h-5" />}
+          tone="amber"
+          active={categoryFilter === 'featured'}
+          proportion={pct(featuredCount)}
+          onClick={() => setCategoryFilter((prev) => (prev === 'featured' ? 'all' : 'featured'))}
+        />
+        <AdminKpiCard
+          label="Principales"
+          value={mainCount}
+          icon={<Layers className="w-5 h-5" />}
+          tone="emerald"
+          active={categoryFilter === 'main'}
+          proportion={pct(mainCount)}
+          onClick={() => setCategoryFilter((prev) => (prev === 'main' ? 'all' : 'main'))}
+        />
+        <AdminKpiCard
+          label="Sous-catégories"
+          value={subCount}
+          icon={<GitBranch className="w-5 h-5" />}
+          tone="violet"
+          active={categoryFilter === 'sub'}
+          proportion={pct(subCount)}
+          onClick={() => setCategoryFilter((prev) => (prev === 'sub' ? 'all' : 'sub'))}
+        />
       </div>
 
-      {/* Actions Bar */}
-      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4">
-        <div className="flex flex-col md:flex-row gap-4">
-          <div className="flex-1 relative">
-            <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-            <input
-              type="text"
-              placeholder="Rechercher une catégorie..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-12 pr-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-100 focus:border-indigo-300 transition-all"
-            />
-          </div>
-          <button 
-            onClick={loadCategories}
-            className="flex items-center gap-2 px-5 py-3 bg-gray-50 border border-gray-200 rounded-xl hover:bg-gray-100 transition-colors"
-          >
-            <RefreshCw size={18} className={loading ? 'animate-spin' : ''} />
-            <span className="font-medium">Actualiser</span>
-          </button>
-          <button 
-            onClick={handleCreateCategory}
-            className="flex items-center gap-2 px-5 py-3 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 transition-colors"
-          >
-            <Plus size={18} />
-            <span className="font-medium">Nouvelle catégorie</span>
-          </button>
-        </div>
-      </div>
+      {/* Filter Bar */}
+      <AdminFilterBar
+        searchValue={searchQuery}
+        onSearchChange={setSearchQuery}
+        searchPlaceholder="Rechercher une catégorie par nom ou slug..."
+        pills={[
+          { id: 'all', label: 'Toutes', count: flatCategories.length },
+          { id: 'featured', label: 'En vedette', count: featuredCount },
+          { id: 'main', label: 'Principales', count: mainCount },
+          { id: 'sub', label: 'Sous-catégories', count: subCount },
+        ]}
+        activePillId={categoryFilter}
+        onPillChange={(id) => setCategoryFilter(id as CategoryFilter)}
+        chips={activeChips}
+        onResetAll={() => {
+          setCategoryFilter('all')
+          setSearchQuery('')
+        }}
+      />
 
       {/* Categories Grid */}
       {loading ? (
-        <div className="flex items-center justify-center py-20">
-          <Loader2 className="w-12 h-12 text-indigo-500 animate-spin" />
-        </div>
+        <AdminSkeleton variant="cards" count={6} />
       ) : error ? (
-        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-16 text-center">
-          <p className="text-red-600 mb-4">{error}</p>
+        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-12 text-center">
+          <p className="text-red-600 mb-4 text-sm">{error}</p>
           <button
+            type="button"
             onClick={loadCategories}
-            className="px-6 py-3 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 transition-colors"
+            className="px-5 py-2.5 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 transition-colors text-sm font-medium"
           >
             Réessayer
           </button>
         </div>
       ) : filteredCategories.length === 0 ? (
-        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-16 text-center">
-          <FolderTree className="w-16 h-16 text-gray-300 mx-auto mb-4" />
-          <h3 className="text-xl font-bold text-gray-900 mb-2">Aucune catégorie</h3>
-          <p className="text-gray-500">Commencez par créer votre première catégorie.</p>
-        </div>
+        <AdminEmptyState
+          icon={<FolderTree className="w-6 h-6" />}
+          title="Aucune catégorie trouvée"
+          description={
+            activeChips.length > 0
+              ? 'Aucune catégorie ne correspond à vos filtres.'
+              : 'Commencez par créer votre première catégorie.'
+          }
+          action={
+            activeChips.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCategoryFilter('all')
+                  setSearchQuery('')
+                }}
+                className="px-4 py-2 text-sm font-medium bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 transition-colors"
+              >
+                Réinitialiser les filtres
+              </button>
+            )
+          }
+        />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredCategories.map((category) => (

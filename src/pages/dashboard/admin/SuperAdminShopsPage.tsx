@@ -12,6 +12,10 @@ import { usePermissions } from '../../../hooks/usePermissions'
 import ShopFormModal from '../../../components/admin/ShopFormModal'
 import CommissionManagementModal from '../../../components/admin/CommissionManagementModal'
 import { useAdminCacheStore } from '../../../stores/adminCacheStore'
+import { AdminPageHeader } from '../../../components/admin/AdminPageHeader'
+import { AdminKpiCard } from '../../../components/admin/AdminKpiCard'
+import { AdminFilterBar, AdminActiveFilterChip } from '../../../components/admin/AdminFilterBar'
+import { AdminSkeleton, AdminEmptyState } from '../../../components/admin/AdminSkeleton'
 
 type TabFilter = 'all' | 'pending' | 'approved' | 'rejected' | 'suspended';
 
@@ -599,166 +603,167 @@ const SuperAdminShopsPage: React.FC = () => {
   }
 
   const totalPages = Math.ceil(totalCount / pageSize)
+  const pct = (part: number) => (stats.total > 0 ? Math.round((part / stats.total) * 100) : 0)
+
+  const shopActiveChips: AdminActiveFilterChip[] = []
+  if (activeTab !== 'all') {
+    const tabLabels: Record<TabFilter, string> = {
+      all: 'Toutes',
+      pending: 'En attente',
+      approved: 'Approuvées',
+      rejected: 'Rejetées',
+      suspended: 'Suspendues',
+    }
+    shopActiveChips.push({
+      id: 'tab',
+      label: `Statut : ${tabLabels[activeTab]}`,
+      onRemove: () => setActiveTab('all'),
+    })
+  }
+  if (searchQuery.trim()) {
+    shopActiveChips.push({
+      id: 'search',
+      label: `Recherche : "${searchQuery.trim()}"`,
+      onRemove: () => {
+        setSearchQuery('')
+        setCurrentPage(1)
+      },
+    })
+  }
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between">
-        <div>
-          <h1 className="text-3xl font-bold text-gray-900">
-            Gestion des Boutiques
-            {refreshing && <span className="ml-2 inline-block w-4 h-4 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin align-middle" />}
-          </h1>
-          <p className="text-gray-600 mt-1">
-            Gérez les boutiques de la plateforme
-          </p>
-        </div>
-        <button
-          onClick={handleCreateShop}
-          className="mt-4 md:mt-0 flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-indigo-600 to-purple-600 text-white rounded-xl hover:from-indigo-700 hover:to-purple-700 shadow-lg shadow-indigo-200 transition-all"
-        >
-          <Plus size={18} />
-          Nouvelle Boutique
-        </button>
+      <AdminPageHeader
+        icon={<Store className="w-5 h-5" />}
+        title="Gestion des Boutiques"
+        subtitle={`${stats.totalProducts.toLocaleString('fr-FR')} produits répartis sur vos boutiques.`}
+        count={totalCount || stats.total}
+        countLabel="boutiques"
+        onRefresh={() => {
+          setRefreshing(true)
+          loadShops(true)
+        }}
+        refreshing={refreshing}
+        actions={
+          canCreateShops() && (
+            <button
+              type="button"
+              onClick={handleCreateShop}
+              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold bg-gradient-to-r from-indigo-600 to-violet-600 text-white rounded-xl hover:from-indigo-700 hover:to-violet-700 shadow-sm transition-all"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Nouvelle Boutique</span>
+            </button>
+          )
+        }
+      />
+
+      {/* KPI Cards */}
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
+        <AdminKpiCard
+          label="Total"
+          value={stats.total}
+          subtitle={`${stats.totalProducts} produits`}
+          icon={<Store className="w-5 h-5" />}
+          tone="indigo"
+          active={activeTab === 'all'}
+          proportion={100}
+          onClick={() => setActiveTab('all')}
+        />
+        <AdminKpiCard
+          label="En attente"
+          value={stats.pending}
+          icon={<Clock className="w-5 h-5" />}
+          tone="amber"
+          pulse
+          active={activeTab === 'pending'}
+          proportion={pct(stats.pending)}
+          onClick={() => setActiveTab((prev) => (prev === 'pending' ? 'all' : 'pending'))}
+        />
+        <AdminKpiCard
+          label="Approuvées"
+          value={stats.approved}
+          icon={<CheckCircle className="w-5 h-5" />}
+          tone="emerald"
+          active={activeTab === 'approved'}
+          proportion={pct(stats.approved)}
+          onClick={() => setActiveTab((prev) => (prev === 'approved' ? 'all' : 'approved'))}
+        />
+        <AdminKpiCard
+          label="Rejetées"
+          value={stats.rejected}
+          icon={<XCircle className="w-5 h-5" />}
+          tone="red"
+          active={activeTab === 'rejected'}
+          proportion={pct(stats.rejected)}
+          onClick={() => setActiveTab((prev) => (prev === 'rejected' ? 'all' : 'rejected'))}
+        />
+        <AdminKpiCard
+          label="Suspendues"
+          value={stats.suspended}
+          icon={<Ban className="w-5 h-5" />}
+          tone="amber"
+          active={activeTab === 'suspended'}
+          proportion={pct(stats.suspended)}
+          onClick={() => setActiveTab((prev) => (prev === 'suspended' ? 'all' : 'suspended'))}
+        />
       </div>
 
-      {/* Stats Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
-        <div className="bg-white rounded-xl p-4 shadow-sm border border-gray-100">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-indigo-100 flex items-center justify-center">
-              <Store className="w-5 h-5 text-indigo-600" />
-            </div>
-            <div>
-              <p className="text-2xl font-bold text-gray-900">{stats.total}</p>
-              <p className="text-xs text-gray-500">Total</p>
-            </div>
-          </div>
-        </div>
-        <div className="bg-white rounded-xl p-4 shadow-sm border border-gray-100">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-yellow-100 flex items-center justify-center">
-              <Clock className="w-5 h-5 text-yellow-600" />
-            </div>
-            <div>
-              <p className="text-2xl font-bold text-gray-900">{stats.pending}</p>
-              <p className="text-xs text-gray-500">En attente</p>
-            </div>
-          </div>
-        </div>
-        <div className="bg-white rounded-xl p-4 shadow-sm border border-gray-100">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-green-100 flex items-center justify-center">
-              <CheckCircle className="w-5 h-5 text-green-600" />
-            </div>
-            <div>
-              <p className="text-2xl font-bold text-gray-900">{stats.approved}</p>
-              <p className="text-xs text-gray-500">Approuvées</p>
-            </div>
-          </div>
-        </div>
-        <div className="bg-white rounded-xl p-4 shadow-sm border border-gray-100">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-red-100 flex items-center justify-center">
-              <XCircle className="w-5 h-5 text-red-600" />
-            </div>
-            <div>
-              <p className="text-2xl font-bold text-gray-900">{stats.rejected}</p>
-              <p className="text-xs text-gray-500">Rejetées</p>
-            </div>
-          </div>
-        </div>
-        <div className="bg-white rounded-xl p-4 shadow-sm border border-gray-100">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-orange-100 flex items-center justify-center">
-              <Ban className="w-5 h-5 text-orange-600" />
-            </div>
-            <div>
-              <p className="text-2xl font-bold text-gray-900">{stats.suspended}</p>
-              <p className="text-xs text-gray-500">Suspendues</p>
-            </div>
-          </div>
-        </div>
-        <div className="bg-white rounded-xl p-4 shadow-sm border border-gray-100">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-purple-100 flex items-center justify-center">
-              <Package className="w-5 h-5 text-purple-600" />
-            </div>
-            <div>
-              <p className="text-2xl font-bold text-gray-900">{stats.totalProducts}</p>
-              <p className="text-xs text-gray-500">Produits</p>
-            </div>
-          </div>
-        </div>
-      </div>
+      {/* Filter Bar (live search, no useless button) */}
+      <AdminFilterBar
+        searchValue={searchQuery}
+        onSearchChange={(val) => {
+          setSearchQuery(val)
+          setCurrentPage(1)
+        }}
+        searchPlaceholder="Rechercher une boutique par nom, slug ou ville..."
+        pills={[
+          { id: 'all', label: 'Toutes', count: stats.total },
+          { id: 'pending', label: 'En attente', count: stats.pending },
+          { id: 'approved', label: 'Approuvées', count: stats.approved },
+          { id: 'rejected', label: 'Rejetées', count: stats.rejected },
+          { id: 'suspended', label: 'Suspendues', count: stats.suspended },
+        ]}
+        activePillId={activeTab}
+        onPillChange={(id) => setActiveTab(id as TabFilter)}
+        chips={shopActiveChips}
+        onResetAll={() => {
+          setActiveTab('all')
+          setSearchQuery('')
+          setCurrentPage(1)
+        }}
+      />
 
-      {/* Tabs & Search */}
-      <div className="bg-white rounded-xl shadow-sm border border-gray-100">
-        <div className="p-4 border-b border-gray-100">
-          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-            {/* Tabs */}
-            <div className="flex gap-1 p-1 bg-gray-100 rounded-lg overflow-x-auto">
-              {[
-                { key: 'all', label: 'Toutes', count: stats.total },
-                { key: 'pending', label: 'En attente', count: stats.pending },
-                { key: 'approved', label: 'Approuvées', count: stats.approved },
-                { key: 'rejected', label: 'Rejetées', count: stats.rejected },
-                { key: 'suspended', label: 'Suspendues', count: stats.suspended },
-              ].map(tab => (
-                <button
-                  key={tab.key}
-                  onClick={() => setActiveTab(tab.key as TabFilter)}
-                  className={`px-4 py-2 rounded-md text-sm font-medium whitespace-nowrap transition-all ${activeTab === tab.key
-                      ? 'bg-white text-indigo-600 shadow-sm'
-                      : 'text-gray-600 hover:text-gray-900'
-                    }`}
-                >
-                  {tab.label}
-                  {tab.count > 0 && (
-                    <span className={`ml-1.5 px-1.5 py-0.5 rounded-full text-xs ${activeTab === tab.key ? 'bg-indigo-100 text-indigo-600' : 'bg-gray-200 text-gray-600'
-                      }`}>
-                      {tab.count}
-                    </span>
-                  )}
-                </button>
-              ))}
-            </div>
-
-            {/* Search */}
-            <form onSubmit={handleSearch} className="flex gap-2">
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" size={18} />
-                <input
-                  type="text"
-                  placeholder="Rechercher..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full lg:w-64 pl-10 pr-4 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent text-sm"
-                />
-              </div>
-              <button
-                type="submit"
-                className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 text-sm"
-              >
-                Rechercher
-              </button>
-            </form>
-          </div>
-        </div>
-
+      <div className="bg-white rounded-2xl shadow-sm border border-gray-100">
         {loading && shops.length === 0 ? (
-          <div className="flex items-center justify-center py-12">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600"></div>
+          <div className="p-4">
+            <AdminSkeleton variant="cards" count={6} />
           </div>
         ) : error ? (
-          <div className="p-6 text-center text-red-600">
+          <div className="p-6 text-center text-red-600 text-sm">
             {error}
           </div>
         ) : filteredShops.length === 0 ? (
-          <div className="p-12 text-center">
-            <Store className="w-12 h-12 text-gray-300 mx-auto mb-4" />
-            <p className="text-gray-500">Aucune boutique trouvée</p>
-          </div>
+          <AdminEmptyState
+            icon={<Store className="w-6 h-6" />}
+            title="Aucune boutique trouvée"
+            description="Aucune boutique ne correspond à vos filtres actuels."
+            action={
+              shopActiveChips.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('all')
+                    setSearchQuery('')
+                    setCurrentPage(1)
+                  }}
+                  className="px-4 py-2 text-sm font-medium bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 transition-colors"
+                >
+                  Réinitialiser les filtres
+                </button>
+              )
+            }
+          />
         ) : (
           <div className="p-4">
             {/* Modern Card Grid */}

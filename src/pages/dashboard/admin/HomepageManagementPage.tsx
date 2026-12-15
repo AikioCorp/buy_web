@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react'
-import { Image, Plus, Trash2, Edit2, Loader2, Eye, EyeOff, LayoutGrid, Tag, Sparkles, Search, X, Save, Upload, Palette } from 'lucide-react'
-import { homepageService, HeroSlider, PromoBanner, FeaturedProduct } from '../../../lib/api/homepageService'
+import { Image, Plus, Trash2, Edit2, Loader2, Eye, EyeOff, LayoutGrid, Tag, Sparkles, Search, X, Save, Upload, Palette, ChevronUp, ChevronDown } from 'lucide-react'
+import { homepageService, HeroSlider, PromoBanner, FeaturedProduct, FeaturedProductSection } from '../../../lib/api/homepageService'
 import { productsService, Product } from '../../../lib/api/productsService'
 import { useToast } from '../../../components/Toast'
 
@@ -44,7 +44,8 @@ export default function HomepageManagementPage() {
   const [products, setProducts] = useState<Product[]>([])
   const [editItem, setEditItem] = useState<any>(null)
   const [search, setSearch] = useState('')
-  const [section, setSection] = useState<'top_ventes' | 'flash_deals' | 'populaires'>('top_ventes')
+  const [section, setSection] = useState<FeaturedProductSection>('top_ventes')
+  const [reorderingSection, setReorderingSection] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [colorMode, setColorMode] = useState<'preset' | 'custom'>('preset')
   const [customColor1, setCustomColor1] = useState('#9333ea')
@@ -196,9 +197,13 @@ export default function HomepageManagementPage() {
         return
       }
       
-      await homepageService.addFeaturedProduct(productId, section)
+      const res = await homepageService.addFeaturedProduct(productId, section)
+      if (res.error) {
+        showToast(res.error, 'error')
+        return
+      }
       loadData(true)
-      showToast('Produit ajouté', 'success')
+      showToast(section === 'noel' ? '🎄 Produit ajouté à Spécial Noël' : 'Produit ajouté', 'success')
     } catch (error: any) {
       showToast(error.message || 'Erreur lors de l\'ajout', 'error')
     }
@@ -206,12 +211,59 @@ export default function HomepageManagementPage() {
 
   const removeFeatured = async (id: number) => {
     try {
-      await homepageService.removeFeaturedProduct(id)
+      const res = await homepageService.removeFeaturedProduct(id)
+      if (res.error) {
+        showToast(res.error, 'error')
+        return
+      }
       // Mise à jour locale immédiate
       setFeatured(prev => prev.filter(f => f.id !== id))
-      showToast('Produit retiré', 'success')
+      showToast(section === 'noel' ? 'Produit retiré de Spécial Noël' : 'Produit retiré', 'success')
     } catch (error: any) {
       showToast(error.message || 'Erreur lors de la suppression', 'error')
+    }
+  }
+
+  const moveFeatured = async (id: number, direction: 'up' | 'down') => {
+    const sectionItems = featured
+      .filter(f => f.section === section)
+      .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+    const currentIndex = sectionItems.findIndex(item => item.id === id)
+    if (currentIndex === -1) return
+    const targetIndex = direction === 'up' ? currentIndex - 1 : currentIndex + 1
+    if (targetIndex < 0 || targetIndex >= sectionItems.length) return
+
+    const reordered = [...sectionItems]
+    const [moved] = reordered.splice(currentIndex, 1)
+    reordered.splice(targetIndex, 0, moved)
+
+    const orderedIds = reordered.map(item => item.id).filter((itemId): itemId is number => typeof itemId === 'number')
+    if (orderedIds.length !== reordered.length) return
+
+    const previousFeatured = featured
+    const updatedPositions = new Map(reordered.map((item, idx) => [item.id, idx + 1]))
+    setFeatured(prev =>
+      prev.map(item =>
+        item.section === section && item.id !== undefined && updatedPositions.has(item.id)
+          ? { ...item, position: updatedPositions.get(item.id)! }
+          : item
+      )
+    )
+
+    try {
+      setReorderingSection(true)
+      const res = await homepageService.reorderFeaturedProducts(section, orderedIds)
+      if (res.error) {
+        setFeatured(previousFeatured)
+        showToast(res.error, 'error')
+        return
+      }
+      showToast('Ordre mis à jour', 'success')
+    } catch (error: any) {
+      setFeatured(previousFeatured)
+      showToast(error.message || 'Erreur lors de la mise à jour de l\'ordre', 'error')
+    } finally {
+      setReorderingSection(false)
     }
   }
 
@@ -312,40 +364,91 @@ export default function HomepageManagementPage() {
       )}
 
       {/* FEATURED PRODUCTS */}
-      {tab === 'featured' && (
+      {tab === 'featured' && (() => {
+        const sectionFeatured = featured
+          .filter(f => f.section === section)
+          .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+        const sectionTabs: { key: FeaturedProductSection; label: string; isNoel?: boolean }[] = [
+          { key: 'top_ventes', label: 'Top Ventes' },
+          { key: 'flash_deals', label: 'Flash Deals' },
+          { key: 'populaires', label: 'Populaires' },
+          { key: 'noel', label: '🎄 Spécial Noël', isNoel: true },
+        ]
+        return (
         <div className="space-y-4">
-          <div className="flex gap-2 mb-4">
-            {['top_ventes', 'flash_deals', 'populaires'].map(s => (
-              <button key={s} onClick={() => setSection(s as any)}
-                className={`px-4 py-2 rounded-lg ${section === s ? 'bg-emerald-600 text-white' : 'bg-gray-100'}`}>
-                {s === 'top_ventes' ? 'Top Ventes' : s === 'flash_deals' ? 'Flash Deals' : 'Populaires'}
-              </button>
-            ))}
+          <div className="flex flex-wrap gap-2 mb-4">
+            {sectionTabs.map(s => {
+              const count = featured.filter(f => f.section === s.key).length
+              const isSelected = section === s.key
+              return (
+                <button
+                  key={s.key}
+                  onClick={() => setSection(s.key)}
+                  className={`px-4 py-2 rounded-lg font-medium transition-all flex items-center gap-2 ${
+                    isSelected
+                      ? s.isNoel
+                        ? 'bg-gradient-to-r from-[#7f1119] to-[#b91c28] text-[#f4d35e] shadow-md ring-1 ring-[#f4d35e]/60'
+                        : 'bg-emerald-600 text-white shadow-sm'
+                      : s.isNoel
+                        ? 'bg-red-50 text-[#7f1119] border border-red-200 hover:bg-red-100'
+                        : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                  }`}
+                >
+                  <span>{s.label}</span>
+                  <span className={`text-xs px-1.5 py-0.5 rounded-full ${isSelected ? 'bg-white/20 text-current' : 'bg-black/5 text-gray-600'}`}>
+                    {count}
+                  </span>
+                </button>
+              )
+            })}
           </div>
           
           <div className="grid md:grid-cols-2 gap-6">
             {/* Current Featured */}
             <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-              <div className="bg-gradient-to-r from-emerald-50 to-teal-50 px-5 py-4 border-b border-gray-200">
+              <div className={`px-5 py-4 border-b border-gray-200 ${section === 'noel' ? 'bg-gradient-to-r from-[#7f1119]/10 via-amber-50 to-emerald-50' : 'bg-gradient-to-r from-emerald-50 to-teal-50'}`}>
                 <h3 className="font-bold text-gray-900 flex items-center gap-2">
-                  <Sparkles className="w-5 h-5 text-emerald-600" />
-                  Produits actuels ({featured.filter(f => f.section === section).length})
+                  <Sparkles className={`w-5 h-5 ${section === 'noel' ? 'text-[#b91c28]' : 'text-emerald-600'}`} />
+                  {section === 'noel' ? '🎄 Sélection Spécial Noël' : 'Produits actuels'} ({sectionFeatured.length})
                 </h3>
               </div>
               <div className="p-4">
                 <div className="space-y-3 max-h-[500px] overflow-y-auto">
-                  {featured.filter(f => f.section === section).length === 0 ? (
+                  {sectionFeatured.length === 0 ? (
                     <div className="text-center py-12 text-gray-400">
                       <Tag className="w-12 h-12 mx-auto mb-3 opacity-50" />
                       <p className="text-sm">Aucun produit dans cette section</p>
                     </div>
                   ) : (
-                    featured.filter(f => f.section === section).map(f => {
+                    sectionFeatured.map((f, index) => {
                       const product = f.product
                       const imageUrl = product?.media?.[0]?.image_url || product?.images?.[0]?.image_url
                       
                       return (
-                        <div key={f.id} className="group relative flex items-center gap-4 p-3 bg-gradient-to-r from-gray-50 to-white rounded-xl border border-gray-200 hover:border-emerald-300 hover:shadow-md transition-all">
+                        <div key={f.id} className="group relative flex items-center gap-3 p-3 bg-gradient-to-r from-gray-50 to-white rounded-xl border border-gray-200 hover:border-emerald-300 hover:shadow-md transition-all">
+                          {/* Ordre */}
+                          <div className="flex flex-col items-center gap-0.5">
+                            <button
+                              type="button"
+                              disabled={index === 0 || reorderingSection}
+                              onClick={() => moveFeatured(f.id!, 'up')}
+                              className="p-1 rounded hover:bg-gray-200 text-gray-500 disabled:opacity-30 disabled:cursor-not-allowed"
+                              title="Monter"
+                            >
+                              <ChevronUp size={15} />
+                            </button>
+                            <span className="text-[11px] font-semibold text-gray-400">{index + 1}</span>
+                            <button
+                              type="button"
+                              disabled={index === sectionFeatured.length - 1 || reorderingSection}
+                              onClick={() => moveFeatured(f.id!, 'down')}
+                              className="p-1 rounded hover:bg-gray-200 text-gray-500 disabled:opacity-30 disabled:cursor-not-allowed"
+                              title="Descendre"
+                            >
+                              <ChevronDown size={15} />
+                            </button>
+                          </div>
+
                           {/* Image produit */}
                           {imageUrl ? (
                             <img src={imageUrl} alt={product?.name} className="w-16 h-16 rounded-lg object-cover border-2 border-white shadow-sm" />
@@ -364,7 +467,7 @@ export default function HomepageManagementPage() {
                           {/* Bouton supprimer */}
                           <button 
                             onClick={() => removeFeatured(f.id!)} 
-                            className="opacity-0 group-hover:opacity-100 p-2 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 transition-all"
+                            className="p-2 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 transition-all"
                             title="Retirer"
                           >
                             <Trash2 size={18} />
@@ -440,7 +543,8 @@ export default function HomepageManagementPage() {
             </div>
           </div>
         </div>
-      )}
+        )
+      })()}
 
       {/* EDIT MODAL */}
       {editItem && (
