@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState, useEffect } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   DollarSign, Users, ShoppingBag, Store, Package,
@@ -7,7 +7,8 @@ import {
 } from 'lucide-react'
 import { useDashboardCache } from '../../../hooks/useDashboardCache'
 import { useAuthStore } from '../../../stores/authStore'
-import { apiClient } from '../../../lib/api'
+import { analyticsService, PostHogAdminReport } from '../../../lib/api/analyticsService'
+import { usePermissions, ALL_PERMISSIONS } from '../../../hooks/usePermissions'
 
 const STATUS_CONFIG: Record<string, { label: string; color: string; icon: any }> = {
   pending: { label: 'En attente', color: 'text-amber-600 bg-amber-50', icon: Clock },
@@ -60,11 +61,24 @@ function KpiCard({ title, value, sub, icon: Icon, gradient, loading }: {
 
 const SuperAdminDashboardPage: React.FC = () => {
   const { user } = useAuthStore()
+  const accountId = user?.id == null ? null : String(user.id)
+  const { hasPermission } = usePermissions()
+  const canViewPostHog = Boolean(accountId) && hasPermission(ALL_PERMISSIONS.ANALYTICS_POSTHOG_VIEW)
   const navigate = useNavigate()
-  const { data, loading, isDataStale, refreshStats, loadDashboardData } = useDashboardCache()
+  const { data, loading, isDataStale, refreshStats } = useDashboardCache()
   const [isRefreshing, setIsRefreshing] = useState(false)
-  const [analyticsData, setAnalyticsData] = useState<any>(null)
-  const [analyticsLoading, setAnalyticsLoading] = useState(false)
+  const [analyticsRevision, setAnalyticsRevision] = useState(0)
+  const [analyticsState, setAnalyticsState] = useState<{
+    ownerId: string; report: PostHogAdminReport | null; loading: boolean; error: string
+  } | null>(null)
+  const currentAnalytics = analyticsState?.ownerId === accountId ? analyticsState : null
+  const analyticsData = canViewPostHog ? currentAnalytics?.report : null
+  const analyticsLoading = canViewPostHog && (!currentAnalytics || currentAnalytics.loading)
+  const analyticsAvailable = Boolean(analyticsData?.configured && analyticsData.kpis)
+  const unavailableMessage = analyticsLoading || analyticsAvailable ? ''
+    : currentAnalytics?.error || (analyticsData?.configured === false
+      ? 'Données indisponibles : rapports PostHog à configurer côté API.'
+      : 'Données indisponibles : rapport PostHog incomplet.')
 
   const stats = data?.stats || {
     totalUsers: 0, totalOrders: 0, totalShops: 0, totalProducts: 0,
@@ -72,34 +86,37 @@ const SuperAdminDashboardPage: React.FC = () => {
   }
   const recentOrders = data?.recentOrders || []
 
-  // Charger les analytics
-  const loadAnalytics = useCallback(async () => {
-    setAnalyticsLoading(true)
-    try {
-      const res = await apiClient.get<any>('/api/analytics/summary?period=7d')
-      if (!res.error && res.data) {
-        setAnalyticsData(res.data.data || res.data || null)
-      }
-    } catch {
-      // Analytics pas encore déployé — silencieux
-    } finally {
-      setAnalyticsLoading(false)
+  // Ignore late responses after permission changes, account switches or refreshes.
+  useEffect(() => {
+    if (!canViewPostHog || !accountId) {
+      setAnalyticsState(null)
+      return
     }
-  }, [])
-
-  useEffect(() => { loadAnalytics() }, [loadAnalytics])
+    let active = true
+    const ownerId = accountId
+    setAnalyticsState({ ownerId, report: null, loading: true, error: '' })
+    analyticsService.getPostHogReport('week', analyticsRevision > 0).then(report => {
+      if (active) setAnalyticsState({ ownerId, report, loading: false, error: '' })
+    }).catch(() => {
+      if (active) setAnalyticsState({ ownerId, report: null, loading: false, error: 'Données indisponibles : impossible de charger PostHog. Réessayez avec Actualiser.' })
+    })
+    return () => { active = false }
+  }, [canViewPostHog, accountId, analyticsRevision])
 
   const handleRefresh = async () => {
     setIsRefreshing(true)
-    await Promise.all([refreshStats(), loadAnalytics()])
-    setIsRefreshing(false)
+    if (canViewPostHog) setAnalyticsRevision(n => n + 1)
+    try { await refreshStats() }
+    finally { setIsRefreshing(false) }
   }
 
-  const kpiVisitors = analyticsData?.kpis?.unique_visitors ?? '—'
-  const kpiConversion = analyticsData?.kpis?.conversion_rate ?? '—'
-  const kpiProductViews = analyticsData?.kpis?.product_views ?? '—'
-  const topProducts = analyticsData?.top_products || []
-  const topSearches = analyticsData?.top_searches || []
+  const kpiVisitors = analyticsAvailable ? analyticsData!.kpis!.uniqueVisitors : '—'
+  const kpiProductViews = analyticsAvailable ? analyticsData!.kpis!.productViews : '—'
+  // This rate counts distinct people, including WhatsApp requests, rather than orders / visits.
+  const finalStep = analyticsData?.funnel?.find(step => step.step === 'Commandes / WhatsApp')
+  const kpiConversion = analyticsAvailable && Number(kpiVisitors) > 0 && finalStep ? finalStep.rate : '—'
+  const topProducts = analyticsAvailable ? analyticsData?.topProducts || [] : []
+  const topSearches = analyticsAvailable ? analyticsData?.topSearches || [] : []
 
   // Distribution commandes pour le petit graphique
   const statusCounts = Object.entries(STATUS_CONFIG).map(([k, v]) => ({
@@ -122,7 +139,7 @@ const SuperAdminDashboardPage: React.FC = () => {
             {isDataStale && <span className="ml-2 text-amber-500 text-xs">⚠️ Cache expiré</span>}
           </p>
         </div>
-        <button onClick={handleRefresh} disabled={isRefreshing}
+        <button onClick={handleRefresh} disabled={isRefreshing || analyticsLoading}
           className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 disabled:opacity-50 transition-all text-sm shadow-sm">
           <RefreshCw size={16} className={isRefreshing ? 'animate-spin' : ''} />
           {isRefreshing ? 'Sync...' : 'Actualiser'}
@@ -146,11 +163,17 @@ const SuperAdminDashboardPage: React.FC = () => {
       </div>
 
       {/* ─── Analytics KPIs ─── */}
+      {canViewPostHog && <>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
+        <span>PostHog · 7 derniers jours, aujourd’hui inclus · UTC</span>
+        <span>Conversion : visiteurs ayant commandé ou envoyé une demande WhatsApp</span>
+      </div>
+      {unavailableMessage && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">{unavailableMessage}</p>}
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
         {[
           { label: 'Visiteurs Uniques', value: typeof kpiVisitors === 'number' ? kpiVisitors.toLocaleString() : kpiVisitors, icon: Globe, color: 'bg-sky-50 text-sky-700 border-sky-200' },
           { label: 'Vues Produits', value: typeof kpiProductViews === 'number' ? kpiProductViews.toLocaleString() : kpiProductViews, icon: Eye, color: 'bg-violet-50 text-violet-700 border-violet-200' },
-          { label: 'Taux Conversion', value: typeof kpiConversion === 'number' ? `${kpiConversion}%` : kpiConversion, icon: Zap, color: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+          { label: 'Taux Conversion', value: typeof kpiConversion === 'number' ? `${kpiConversion.toLocaleString('fr-FR', { maximumFractionDigits: 1 })}%` : kpiConversion, icon: Zap, color: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
         ].map(kpi => (
           <div key={kpi.label} className={`rounded-xl border p-4 flex items-center gap-4 ${kpi.color}`}>
             <div className="w-10 h-10 rounded-xl bg-white/60 flex items-center justify-center">
@@ -167,6 +190,7 @@ const SuperAdminDashboardPage: React.FC = () => {
           </div>
         ))}
       </div>
+      </>}
 
       {/* ─── Main Grid ─── */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -257,6 +281,7 @@ const SuperAdminDashboardPage: React.FC = () => {
         {/* Sidebar */}
         <div className="space-y-6">
           {/* Top produits vus */}
+          {canViewPostHog && <>
           <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
             <h3 className="font-bold text-gray-900 mb-4 flex items-center gap-2">
               <Eye size={16} className="text-sky-600" />
@@ -269,17 +294,17 @@ const SuperAdminDashboardPage: React.FC = () => {
             ) : topProducts.length > 0 ? (
               <div className="space-y-2">
                 {topProducts.slice(0, 5).map((p: any, i: number) => (
-                  <div key={p.product_id || i} className="flex items-center gap-2.5">
+                  <div key={p.productId || i} className="flex items-center gap-2.5">
                     <span className="w-5 h-5 rounded bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center flex-shrink-0">
                       {i + 1}
                     </span>
-                    <span className="flex-1 text-sm text-gray-800 truncate">{p.product_name}</span>
-                    <span className="text-xs font-semibold text-indigo-600">{p.view_count}</span>
+                    <span className="min-w-0 flex-1 text-sm text-gray-800 truncate">{p.name}</span>
+                    <span className="text-xs font-semibold text-indigo-600">{p.views}</span>
                   </div>
                 ))}
               </div>
             ) : (
-              <p className="text-sm text-gray-400 text-center py-3">Données insuffisantes</p>
+              <p className="text-sm text-gray-400 text-center py-3">{analyticsAvailable ? 'Aucun produit consulté sur cette période.' : '—'}</p>
             )}
           </div>
 
@@ -303,9 +328,10 @@ const SuperAdminDashboardPage: React.FC = () => {
                 ))}
               </div>
             ) : (
-              <p className="text-sm text-gray-400 text-center py-3">Données insuffisantes</p>
+              <p className="text-sm text-gray-400 text-center py-3">{analyticsAvailable ? 'Aucune recherche sur cette période.' : '—'}</p>
             )}
           </div>
+          </>}
 
           {/* Quick links */}
           <div className="bg-gradient-to-br from-indigo-600 to-purple-700 rounded-2xl p-5 text-white">
