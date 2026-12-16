@@ -7,7 +7,13 @@ RUN pnpm install --frozen-lockfile
 COPY . .
 # Public browser setting, supplied by Coolify as a build variable.
 ARG VITE_API_BASE_URL
+ARG VITE_POSTHOG_KEY=""
+ARG VITE_POSTHOG_HOST="/ingest"
+ARG VITE_POSTHOG_UI_HOST="https://us.posthog.com"
 ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
+ENV VITE_POSTHOG_KEY=${VITE_POSTHOG_KEY}
+ENV VITE_POSTHOG_HOST=${VITE_POSTHOG_HOST}
+ENV VITE_POSTHOG_UI_HOST=${VITE_POSTHOG_UI_HOST}
 RUN test -n "$VITE_API_BASE_URL" || (echo 'VITE_API_BASE_URL is required at build time' >&2; exit 1)
 RUN pnpm run build
 
