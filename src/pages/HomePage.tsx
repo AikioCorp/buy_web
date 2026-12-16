@@ -277,7 +277,7 @@ const RECENTLY_VIEWED_KEY = 'buymore_recently_viewed_products'
 
 // Skeleton loader pour les produits
 const ProductSkeleton = () => (
-  <div className="min-w-[160px] md:min-w-[240px] bg-white rounded-xl overflow-hidden border border-gray-100 animate-pulse">
+  <div className="w-[165px] sm:w-[195px] md:w-[215px] flex-shrink-0 bg-white rounded-xl overflow-hidden border border-gray-100 animate-pulse">
     <div className="aspect-square bg-gray-200"></div>
     <div className="p-3 space-y-2">
       <div className="h-4 bg-gray-200 rounded w-3/4"></div>
@@ -1920,7 +1920,7 @@ export function HomePage() {
                         key={product.id}
                         to={`/products/${product.slug || product.id}`}
                         onClick={() => handleProductClick(product)}
-                        className="group/card min-w-[175px] w-[175px] sm:min-w-[210px] sm:w-[210px] md:min-w-[230px] md:w-[230px] flex-shrink-0 snap-start bg-white rounded-xl overflow-hidden border shadow-md hover:shadow-xl hover:-translate-y-0.5 transition-all duration-300"
+                        className="group/card w-[165px] sm:w-[195px] md:w-[215px] flex-shrink-0 snap-start bg-white rounded-xl overflow-hidden border shadow-md hover:shadow-xl hover:-translate-y-0.5 transition-all duration-300"
                         style={{ borderColor: `${accentHex}66` }}
                       >
                         <div className="relative aspect-square bg-gray-50 overflow-hidden">
@@ -2082,7 +2082,7 @@ export function HomePage() {
               </button>
               <div ref={setRecentScrollRef} className="flex gap-4 overflow-x-auto pb-2 scrollbar-hide snap-x snap-mandatory">
                 {recentlyViewedProducts.slice(0, 12).map((product: any, index: number) => (
-                  <div key={product.id} className="min-w-[160px] md:min-w-[220px] snap-start">
+                  <div key={product.id} className="w-[165px] sm:w-[195px] md:w-[215px] flex-shrink-0 snap-start">
                     <ProductCard product={product} index={index} />
                   </div>
                 ))}
@@ -2136,7 +2136,7 @@ export function HomePage() {
                   <SectionSkeleton count={6} />
                 ) : (
                   displayedPersonalizedItems.map((entry, index) => (
-                    <div key={entry.product.id} className="min-w-[165px] md:min-w-[230px] snap-start">
+                    <div key={entry.product.id} className="w-[165px] sm:w-[195px] md:w-[215px] flex-shrink-0 snap-start">
                       <ProductCard
                         product={entry.product}
                         index={index}
@@ -2178,7 +2178,7 @@ export function HomePage() {
                   <Link
                     key={shop.id}
                     to={`/shops/${shop.id}`}
-                    className="group relative h-[230px] min-w-[280px] flex-shrink-0 snap-start overflow-hidden rounded-xl shadow-lg transition-transform hover:scale-[1.02] md:min-w-[320px]"
+                    className="group relative h-[230px] w-[280px] flex-shrink-0 snap-start overflow-hidden rounded-xl shadow-lg transition-transform hover:scale-[1.02] md:w-[320px]"
                   >
                     {/* Shop Banner Image as Background */}
                     {shop.banner_url ? (
@@ -2513,7 +2513,7 @@ export function HomePage() {
                 <SectionSkeleton count={6} />
               ) : (
                 trendingProducts.map((product: any, index: number) => (
-                  <div key={product.id} className="min-w-[160px] md:min-w-[240px] snap-start">
+                  <div key={product.id} className="w-[165px] sm:w-[195px] md:w-[215px] flex-shrink-0 snap-start">
                     <ProductCard product={product} index={index} />
                   </div>
                 ))
@@ -2563,7 +2563,7 @@ export function HomePage() {
                         <SectionSkeleton count={6} />
                       ) : getModeMenProducts().length > 0 ? (
                         getModeMenProducts().map((product: any, index: number) => (
-                          <div key={product.id} className="min-w-[160px] md:min-w-[240px] snap-start">
+                          <div key={product.id} className="w-[165px] sm:w-[195px] md:w-[215px] flex-shrink-0 snap-start">
                             <ProductCard product={product} index={index} />
                           </div>
                         ))
@@ -2635,7 +2635,7 @@ export function HomePage() {
                         <SectionSkeleton count={6} />
                       ) : modeWomenProducts.length > 0 ? (
                         modeWomenProducts.map((product: any, index: number) => (
-                          <div key={product.id} className="min-w-[140px] md:min-w-[200px] snap-start">
+                          <div key={product.id} className="w-[155px] sm:w-[185px] md:w-[205px] flex-shrink-0 snap-start">
                             <ProductCard product={product} index={index} />
                           </div>
                         ))
@@ -2719,7 +2719,7 @@ export function HomePage() {
                             <SectionSkeleton count={6} />
                           ) : (
                             electronicsProducts.map((product: any, index: number) => (
-                              <div key={product.id} className="min-w-[160px] md:min-w-[240px] snap-start">
+                              <div key={product.id} className="w-[165px] sm:w-[195px] md:w-[215px] flex-shrink-0 snap-start">
                                 <ProductCard product={product} index={index} />
                               </div>
                             ))
@@ -2777,7 +2777,7 @@ export function HomePage() {
                             <SectionSkeleton count={6} />
                           ) : (
                             foodProducts.map((product: any, index: number) => (
-                              <div key={product.id} className="min-w-[160px] md:min-w-[240px] snap-start">
+                              <div key={product.id} className="w-[165px] sm:w-[195px] md:w-[215px] flex-shrink-0 snap-start">
                                 <ProductCard product={product} index={index} />
                               </div>
                             ))
@@ -2835,7 +2835,7 @@ export function HomePage() {
                             <SectionSkeleton count={6} />
                           ) : (
                             beautyProducts.map((product: any, index: number) => (
-                              <div key={product.id} className="min-w-[160px] md:min-w-[240px] snap-start">
+                              <div key={product.id} className="w-[165px] sm:w-[195px] md:w-[215px] flex-shrink-0 snap-start">
                                 <ProductCard product={product} index={index} />
                               </div>
                             ))
@@ -2892,7 +2892,7 @@ export function HomePage() {
                           <SectionSkeleton count={6} />
                         ) : (
                           kitchenProducts.map((product: any, index: number) => (
-                            <div key={product.id} className="min-w-[160px] md:min-w-[240px] snap-start">
+                            <div key={product.id} className="w-[165px] sm:w-[195px] md:w-[215px] flex-shrink-0 snap-start">
                               <ProductCard product={product} index={index} />
                             </div>
                           ))
