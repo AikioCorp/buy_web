@@ -61,6 +61,7 @@ const PERMISSION_GROUPS = {
     { id: ALL_PERMISSIONS.STATISTICS_VIEW, label: 'Voir les statistiques' },
     { id: ALL_PERMISSIONS.STATISTICS_EXPORT, label: 'Exporter les statistiques' },
     { id: ALL_PERMISSIONS.ANALYTICS_VIEW, label: 'Voir les analytics' },
+    { id: ALL_PERMISSIONS.ANALYTICS_POSTHOG_VIEW, label: 'Voir les rapports PostHog (trafic & comportement)' },
   ],
   'Modération': [
     { id: ALL_PERMISSIONS.MODERATION_VIEW, label: 'Voir la modération' },

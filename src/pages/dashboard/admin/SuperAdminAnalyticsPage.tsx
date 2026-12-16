@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react'
+import { usePermissions, ALL_PERMISSIONS } from '../../../hooks/usePermissions'
+import PostHogReport from '../../../components/admin/PostHogReport'
 import {
   TrendingUp,
   TrendingDown,
@@ -38,6 +40,8 @@ const formatPercent = (value: number | null | undefined) => {
 }
 
 const SuperAdminAnalyticsPage: React.FC = () => {
+  const { hasPermission } = usePermissions()
+  const canViewPostHog = hasPermission(ALL_PERMISSIONS.ANALYTICS_POSTHOG_VIEW)
   const [summary, setSummary] = useState<AdminAnalyticsSummary | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -137,6 +141,7 @@ const SuperAdminAnalyticsPage: React.FC = () => {
         </div>
       </div>
 
+      {canViewPostHog && <PostHogReport period={period} />}
       {error && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 text-red-700">

@@ -48,6 +48,7 @@ export const ALL_PERMISSIONS = {
   
   // Analytics
   ANALYTICS_VIEW: 'analytics_view',
+  ANALYTICS_POSTHOG_VIEW: 'analytics_posthog_view',
   
   // Gestion des mots de passe
   USERS_RESET_PASSWORD: 'users_reset_password',

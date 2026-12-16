@@ -16,6 +16,7 @@ interface Permission {
 }
 
 const allPermissions: Permission[] = [
+  { id: 'analytics_posthog_view', name: 'Voir les rapports PostHog', description: 'Accès au trafic et au parcours d’achat, réservé aux admins autorisés', icon: <Eye size={16} />, category: 'settings' },
   // Users
   { id: 'users_view', name: 'Voir les utilisateurs', description: 'Accès en lecture à la liste des utilisateurs', icon: <Eye size={16} />, category: 'users' },
   { id: 'users_create', name: 'Créer des utilisateurs', description: 'Créer de nouveaux comptes utilisateurs', icon: <Users size={16} />, category: 'users' },

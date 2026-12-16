@@ -2,6 +2,20 @@ import { apiClient } from './apiClient'
 
 export type AnalyticsPeriod = 'week' | 'month' | 'year'
 
+export interface PostHogAdminReport {
+  configured: boolean
+  period: AnalyticsPeriod
+  rangeDays: number
+  updatedAt?: string
+  missing?: string[]
+  dashboardUrl?: string
+  kpis?: { uniqueVisitors: number; pageViews: number; productViews: number; addToCart: number; checkoutStarted: number; orders: number; whatsappOrders: number; searches: number }
+  funnel?: Array<{ step: string; count: number; rate: number }>
+  daily?: Array<{ date: string; visitors: number; pageViews: number; productViews: number }>
+  topProducts?: Array<{ productId: string; name: string; views: number; uniqueViewers: number }>
+  topSearches?: Array<{ query: string; count: number }>
+}
+
 export interface AnalyticsTotals {
   totalUsers: number
   totalOrders: number
@@ -89,6 +103,13 @@ const DEFAULT_GROWTH: AnalyticsGrowth = {
 }
 
 class AnalyticsService {
+  async getPostHogReport(period: AnalyticsPeriod, refresh = false): Promise<PostHogAdminReport> {
+    const response = await apiClient.get<any>(`/api/admin/analytics/posthog?period=${encodeURIComponent(period)}${refresh ? '&refresh=true' : ''}`)
+    if (response.error) throw new Error(response.error)
+    const data = response.data?.data ?? response.data
+    if (!data || typeof data.configured !== 'boolean') throw new Error('Réponse PostHog invalide')
+    return data
+  }
   async getAdminSummary(period: AnalyticsPeriod = 'month'): Promise<AdminAnalyticsSummary> {
     const response = await apiClient.get<any>(
       `/api/admin/analytics/summary?period=${encodeURIComponent(period)}`
