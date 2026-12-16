@@ -11,6 +11,7 @@ import { useToast } from '@/components/Toast'
 import { useAuthStore } from '@/store/authStore'
 import { formatPrice } from '@/lib/utils'
 import { apiClient } from '@/lib/api/apiClient'
+import { recordShopView } from '@/lib/analytics/visitorSignals'
 
 // Système de cache moderne en mémoire pour les pages boutique (TTL 3 minutes)
 const shopPageCache = new Map<string, {
@@ -149,6 +150,12 @@ export function ShopDetailPage() {
       loadShopData(1, false)
     }
   }, [id])
+
+  useEffect(() => {
+    if (shop?.id) {
+      recordShopView(Number(shop.id), shop.slug, shop.name)
+    }
+  }, [shop?.id, shop?.slug, shop?.name])
 
   // Détecter le défilement pour le scroll infini
   useEffect(() => {

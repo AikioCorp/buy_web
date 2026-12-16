@@ -14,6 +14,7 @@ import { AdminPageHeader } from '../../../components/admin/AdminPageHeader'
 import { AdminKpiCard } from '../../../components/admin/AdminKpiCard'
 import { AdminFilterBar, AdminActiveFilterChip, AdminFilterPill } from '../../../components/admin/AdminFilterBar'
 import { AdminSkeleton, AdminEmptyState } from '../../../components/admin/AdminSkeleton'
+import { getDisplayEmail, getDisplayPhone, isSyntheticPhoneEmail } from '../../../lib/userContact'
 
 const SuperAdminUsersPage: React.FC = () => {
   const { showToast } = useToast()
@@ -87,13 +88,14 @@ const SuperAdminUsersPage: React.FC = () => {
   const [msgContent, setMsgContent] = useState('')
   const [msgSending, setMsgSending] = useState(false)
 
-  const isGeneratedEmail = (email?: string | null) =>
-    !!email && (email.endsWith('@phone.buymore.ml') || email.endsWith('@buymore-user.local'))
-
   const displayEmail = (user?: Partial<UserData> | null) => {
     if (!user) return ''
-    if (!user.email || isGeneratedEmail(user.email)) return user.phone || 'Aucun email'
-    return user.email
+    return getDisplayEmail(user.email) || getDisplayPhone(user.phone, user.email) || 'Aucun email'
+  }
+
+  const displayPhoneForUser = (user?: Partial<UserData> | null) => {
+    if (!user) return null
+    return getDisplayPhone(user.phone, user.email)
   }
 
   // User info modal state
@@ -204,10 +206,10 @@ const SuperAdminUsersPage: React.FC = () => {
     setEditingUser(user)
     setFormData({
       username: user.username,
-      email: user.email,
+      email: getDisplayEmail(user.email) || '',
       first_name: user.first_name,
       last_name: user.last_name,
-      phone: user.phone,
+      phone: getDisplayPhone(user.phone, user.email) || '',
       is_seller: user.is_seller,
       is_staff: user.is_staff,
       is_superuser: user.is_superuser,
@@ -247,7 +249,11 @@ const SuperAdminUsersPage: React.FC = () => {
 
     try {
       setActionLoading(true)
-      const response = await usersService.updateUser(editingUser.id, formData)
+      const payload: Partial<UserData> = { ...formData }
+      if (!payload.email?.trim() && isSyntheticPhoneEmail(editingUser.email)) {
+        delete payload.email
+      }
+      const response = await usersService.updateUser(editingUser.id, payload)
       const updatedUser = validateUpdatedUser(response.data, {
         is_staff: formData.is_staff,
         is_seller: formData.is_seller,
@@ -934,8 +940,8 @@ const SuperAdminUsersPage: React.FC = () => {
                     </div>
                     <p className="text-xs text-gray-500 truncate mt-0.5">@{user.username}</p>
                     <p className="text-xs text-gray-600 truncate mt-1">{displayEmail(user)}</p>
-                    {user.phone && (
-                      <p className="text-xs text-gray-400 truncate">{user.phone}</p>
+                    {getDisplayEmail(user.email) && displayPhoneForUser(user) && (
+                      <p className="text-xs text-gray-400 truncate">{displayPhoneForUser(user)}</p>
                     )}
                   </div>
                 </div>
@@ -1002,7 +1008,9 @@ const SuperAdminUsersPage: React.FC = () => {
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         <div className="text-sm text-gray-700">{displayEmail(user)}</div>
-                        {user.phone && <div className="text-xs text-gray-400">{user.phone}</div>}
+                        {getDisplayEmail(user.email) && displayPhoneForUser(user) && (
+                          <div className="text-xs text-gray-400">{displayPhoneForUser(user)}</div>
+                        )}
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold ${roleInfo.bg}`}>
@@ -1710,7 +1718,11 @@ const SuperAdminUsersPage: React.FC = () => {
         userShop={userShop}
         loadingShop={loadingShop}
         onSave={async (userId, data) => {
-          await usersService.updateUser(userId, data)
+          const payload: Partial<UserData> = { ...data }
+          if (!payload.email?.trim() && isSyntheticPhoneEmail(userToView?.email)) {
+            delete payload.email
+          }
+          await usersService.updateUser(userId, payload)
           await loadUsers()
           showToast('Utilisateur mis à jour avec succès!', 'success')
         }}

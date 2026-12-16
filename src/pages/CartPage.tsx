@@ -1,12 +1,13 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useCartStore, getEffectivePrice, getRegularPrice, getCartItemKey, getVariantLabel, normalizeCartItems } from '@/store/cartStore'
-import { isProductAvailableForClient, isProductOutOfStock } from '@/lib/api/productsService'
+import { isProductAvailableForClient, isProductOutOfStock, productsService, type Product } from '@/lib/api/productsService'
+import { personalizationService } from '@/lib/api/personalizationService'
 import { useAuthStore } from '@/store/authStore'
 import { formatPrice } from '@/lib/utils'
 import { Button } from '@/components/Button'
 import { Card, CardContent } from '@/components/Card'
-import { Trash2, ShoppingBag, MessageCircle, Loader2 } from 'lucide-react'
+import { Trash2, ShoppingBag, MessageCircle, Loader2, Plus, Sparkles } from 'lucide-react'
 import { LoginPopup } from '@/components/LoginPopup'
 import { useWhatsAppRequest, type GuestWhatsAppInput } from '@/lib/whatsappRequest'
 import { WhatsAppRequestResult } from '@/components/WhatsAppRequestResult'
@@ -57,10 +58,11 @@ const getProductImageUrl = (product: any): string | null => {
 }
 
 export function CartPage() {
-  const { items, removeItem, updateQuantity, getTotal, clearCart } = useCartStore()
+  const { items, addItem, removeItem, updateQuantity, getTotal, clearCart } = useCartStore()
   const user = useAuthStore((state) => state.user)
   const navigate = useNavigate()
   const [showLoginPopup, setShowLoginPopup] = useState(false)
+  const [recommendedProducts, setRecommendedProducts] = useState<Product[]>([])
 
   const handleCheckout = () => {
     if (!user) {
@@ -77,6 +79,79 @@ export function CartPage() {
 
   const [showPhonePopup, setShowPhonePopup] = useState(false)
   const normalizedItems = useMemo(() => normalizeCartItems(items), [items])
+  const cartProductIds = useMemo(
+    () => Array.from(new Set(normalizedItems.map((item) => item.product.id))),
+    [normalizedItems],
+  )
+  const cartProductIdsKey = cartProductIds.join(',')
+
+  useEffect(() => {
+    if (cartProductIds.length === 0) {
+      setRecommendedProducts([])
+      return
+    }
+    let cancelled = false
+    const loadCartRecommendations = async () => {
+      try {
+        const feed = await personalizationService.getFeed({
+          context: 'cart',
+          cart_product_ids: cartProductIds,
+          limit: 6,
+        })
+        const fromFeed = feed.items
+          .map((entry) => entry.product)
+          .filter(
+            (p) =>
+              p &&
+              !cartProductIds.includes(p.id) &&
+              isProductAvailableForClient(p) &&
+              !isProductOutOfStock(p),
+          )
+          .slice(0, 6)
+
+        if (!cancelled && fromFeed.length > 0) {
+          setRecommendedProducts(fromFeed)
+          return
+        }
+
+        if (!feed.fromFallback) {
+          if (!cancelled) setRecommendedProducts([])
+          return
+        }
+
+        const fallbackRes = await productsService.getProducts({ page_size: 10, light: true })
+        const rawFallback = fallbackRes.data?.results || []
+        const filteredFallback = rawFallback
+          .filter(
+            (p) =>
+              p &&
+              !cartProductIds.includes(p.id) &&
+              isProductAvailableForClient(p) &&
+              !isProductOutOfStock(p),
+          )
+          .slice(0, 6)
+        if (!cancelled) {
+          setRecommendedProducts(filteredFallback)
+        }
+      } catch {
+        if (!cancelled) {
+          setRecommendedProducts([])
+        }
+      }
+    }
+    loadCartRecommendations()
+    return () => {
+      cancelled = true
+    }
+  }, [cartProductIdsKey])
+
+  const handleQuickAddRecommended = (product: Product) => {
+    if (Array.isArray((product as any).variants) && (product as any).variants.length > 0) {
+      navigate(`/products/${product.slug || product.id}`)
+      return
+    }
+    addItem(product, 1)
+  }
   const hasUnavailableItems = useMemo(
     () =>
       normalizedItems.some(
@@ -186,6 +261,69 @@ export function CartPage() {
               </Card>
               )
             })}
+
+            {/* Rail compact : Complétez votre commande (connecté & invité) */}
+            {recommendedProducts.length > 0 && (
+              <section className="pt-4" data-testid="cart-complete-order">
+                <div className="flex items-center gap-2 mb-3">
+                  <div className="w-8 h-8 rounded-full bg-[#0f4c2b] flex items-center justify-center">
+                    <Sparkles className="w-4 h-4 text-[#e8d20c]" />
+                  </div>
+                  <div>
+                    <h2 className="text-lg font-bold text-gray-900">Complétez votre commande</h2>
+                    <p className="text-xs text-gray-500">Ajoutez un article complémentaire en 1 clic</p>
+                  </div>
+                </div>
+                <div className="flex gap-3 overflow-x-auto pb-2 scrollbar-hide snap-x snap-mandatory">
+                  {recommendedProducts.map((recProduct) => {
+                    const recImg = getProductImageUrl(recProduct)
+                    const recPrice = getEffectivePrice(recProduct)
+                    return (
+                      <div
+                        key={recProduct.id}
+                        className="min-w-[165px] max-w-[180px] flex-shrink-0 snap-start bg-white border border-gray-200 rounded-xl overflow-hidden flex flex-col justify-between hover:border-[#0f4c2b]/40 transition-colors"
+                      >
+                        <Link to={`/products/${recProduct.slug || recProduct.id}`} className="block">
+                          <div className="h-28 bg-gray-100 overflow-hidden">
+                            {recImg ? (
+                              <img
+                                src={recImg}
+                                alt={recProduct.name}
+                                loading="lazy"
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center text-gray-300">
+                                <ShoppingBag className="h-6 w-6" />
+                              </div>
+                            )}
+                          </div>
+                          <div className="p-2.5 pb-1">
+                            <p className="text-xs font-medium text-gray-900 line-clamp-2 min-h-[2rem]">
+                              {recProduct.name}
+                            </p>
+                            <p className="text-sm font-bold text-[#0f4c2b] mt-1">
+                              {formatPrice(recPrice, 'XOF')}
+                            </p>
+                          </div>
+                        </Link>
+                        <div className="p-2.5 pt-1">
+                          <button
+                            type="button"
+                            disabled={whatsappLoading}
+                            onClick={() => handleQuickAddRecommended(recProduct)}
+                            className="w-full inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[#0f4c2b] text-[#e8d20c] hover:bg-[#0c3d22] transition-colors disabled:opacity-50"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            Ajouter
+                          </button>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </section>
+            )}
           </div>
 
           <div>

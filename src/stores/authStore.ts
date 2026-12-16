@@ -5,6 +5,8 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { authService, apiClient, type User, type UserRole } from '../lib/api';
+import { buildPostHogPersonProperties, identifyPostHogUser, resetPostHog } from '../lib/analytics/posthog';
+import analytics from '../lib/analytics/tracker';
 
 interface AuthState {
   user: User | null;
@@ -177,13 +179,18 @@ export const useAuthStore = create<AuthState>()(
               if (!user.id && user.user_id) user.id = user.user_id;
               const role = determineRole(user);
 
+              const normalizedUser = { ...user, role } as User;
               set({
-                user: { ...user, role } as User,
+                user: normalizedUser,
                 role,
                 isAuthenticated: true,
                 isLoading: false,
                 error: null,
               });
+              if (normalizedUser.id) {
+                identifyPostHogUser(String(normalizedUser.id), buildPostHogPersonProperties(normalizedUser, role));
+              }
+              analytics.userLoggedIn?.(method, role);
               return true;
             }
           }
@@ -236,6 +243,7 @@ export const useAuthStore = create<AuthState>()(
             // ne PAS auto-login, juste signaler au composant
             if (responseData.requires_otp === true) {
               set({ isLoading: false, error: null });
+              analytics.userSignedUp?.('phone', 'client', true);
               // Retourner 'requires_otp' pour que le composant puisse réagir
               return 'requires_otp';
             }
@@ -251,7 +259,12 @@ export const useAuthStore = create<AuthState>()(
               id: userFromResponse.id || responseData.user_id,
             };
             const role = determineRole(userData);
-            set({ user: { ...userData, role } as User, role, isAuthenticated: true, isLoading: false, error: null });
+            const normalizedUser = { ...userData, role } as User;
+            set({ user: normalizedUser, role, isAuthenticated: true, isLoading: false, error: null });
+            if (normalizedUser.id) {
+              identifyPostHogUser(String(normalizedUser.id), buildPostHogPersonProperties(normalizedUser, role));
+            }
+            analytics.userSignedUp?.(data?.phone && !data?.email ? 'phone' : 'email', role, false);
             return true;
           }
           // Si pas de data mais pas d'erreur non plus, considérer comme succès (compte créé)
@@ -284,6 +297,7 @@ export const useAuthStore = create<AuthState>()(
             error: null,
           });
           localStorage.removeItem('auth-storage'); // Nettoyer aussi le persist zustand si nécessaire
+          resetPostHog();
         }
       },
 

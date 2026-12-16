@@ -6,6 +6,7 @@ import {
 } from 'lucide-react'
 import { useAuthStore } from '../../stores/authStore'
 import NotificationBell from '../NotificationBell'
+import { getDisplayEmail, getDisplayPhone } from '../../lib/userContact'
 
 interface DashboardHeaderProps {
   toggleSidebar: () => void
@@ -32,9 +33,12 @@ const DashboardHeader: React.FC<DashboardHeaderProps> = ({ toggleSidebar }) => {
     timeoutRef.current = window.setTimeout(() => setIsDropdownOpen(false), 200)
   }
 
+  const displayEmail = getDisplayEmail(user?.email)
+  const displayPhone = getDisplayPhone(user?.phone, user?.email)
+
   const displayName = user?.first_name && user?.last_name 
     ? `${user.first_name} ${user.last_name}`
-    : user?.username || user?.email?.split('@')[0] || 'Utilisateur'
+    : user?.username || displayEmail?.split('@')[0] || displayPhone || 'Utilisateur'
 
   const userInitials = user?.first_name && user?.last_name
     ? `${user.first_name[0]}${user.last_name[0]}`
@@ -117,7 +121,8 @@ const DashboardHeader: React.FC<DashboardHeaderProps> = ({ toggleSidebar }) => {
             <div className="absolute right-0 mt-2 w-56 bg-white border border-gray-200 rounded-2xl shadow-xl py-2 z-30">
               <div className="px-4 py-3 border-b border-gray-100">
                 <p className="font-semibold text-gray-900">{displayName}</p>
-                <p className="text-sm text-gray-500">{user?.email}</p>
+                {displayEmail && <p className="text-sm text-gray-500">{displayEmail}</p>}
+                {displayPhone && <p className="text-sm text-gray-500">{displayPhone}</p>}
               </div>
               
               <div className="py-1">

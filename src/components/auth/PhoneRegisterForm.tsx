@@ -37,6 +37,14 @@ export function PhoneRegisterForm({ onSuccess }: PhoneRegisterFormProps = {}) {
     }
   }, [step]);
 
+  const normalizePhoneForApi = (rawPhone: string) => {
+    const clean = rawPhone.replace(/[\s\-()]/g, '').trim();
+    if (clean.length === 8 && !clean.startsWith('+')) {
+      return `+223${clean}`;
+    }
+    return clean;
+  };
+
   // Étape 1 : Envoyer l'OTP
   const handleSendOTP = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -44,7 +52,7 @@ export function PhoneRegisterForm({ onSuccess }: PhoneRegisterFormProps = {}) {
     setIsLoading(true);
 
     try {
-      const formattedPhoneForApi = phone.length === 8 && !phone.startsWith('+') ? `+223${phone}` : phone;
+      const formattedPhoneForApi = normalizePhoneForApi(phone);
       const response = await authService.sendRegisterPhoneOtp(formattedPhoneForApi);
       if (response.error) {
         setError(response.error);
@@ -104,12 +112,12 @@ export function PhoneRegisterForm({ onSuccess }: PhoneRegisterFormProps = {}) {
     setIsLoading(true);
 
     try {
-      const formattedPhoneForApi = phone.length === 8 && !phone.startsWith('+') ? `+223${phone}` : phone;
+      const formattedPhoneForApi = normalizePhoneForApi(phone);
       const response = await authService.verifyRegisterPhoneOtp({
         phone: formattedPhoneForApi,
         otp: otpCode,
-        first_name: firstName,
-        last_name: lastName,
+        first_name: firstName.trim(),
+        last_name: lastName.trim(),
       });
 
       if (response.error) {
@@ -157,7 +165,7 @@ export function PhoneRegisterForm({ onSuccess }: PhoneRegisterFormProps = {}) {
     setIsLoading(true);
     setError('');
     try {
-      const formattedPhoneForApi = phone.length === 8 && !phone.startsWith('+') ? `+223${phone}` : phone;
+      const formattedPhoneForApi = normalizePhoneForApi(phone);
       const response = await authService.sendRegisterPhoneOtp(formattedPhoneForApi);
       if (response.error) {
         setError(response.error);

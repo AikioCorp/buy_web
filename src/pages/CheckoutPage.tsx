@@ -110,6 +110,7 @@ export function CheckoutPage() {
   } | null>(null)
   const [saveAddressForLater, setSaveAddressForLater] = useState(true)
   const submitLockRef = useRef(false)
+  const checkoutTrackedRef = useRef(false)
   const idempotencyRef = useRef<{ signature: string; key: string } | null>(null)
   const pendingCreatedOrderRef = useRef<{
     signature: string
@@ -289,9 +290,18 @@ export function CheckoutPage() {
   useEffect(() => {
     if (items.length === 0 && !orderSuccess && !isProcessingPayment) {
       navigate('/cart')
-    } else if (items.length > 0 && !orderSuccess) {
+    } else if (items.length > 0 && !orderSuccess && !checkoutTrackedRef.current) {
+      checkoutTrackedRef.current = true
       const itemsCount = items.reduce((acc, item) => acc + item.quantity, 0)
-      analytics.checkoutStarted(itemsCount, getTotal())
+      const productIds = items.map((item) => item.product.id)
+      const categoryIds = Array.from(
+        new Set(
+          items
+            .map((item) => (item.product as any).category_id ?? (item.product as any).category?.id)
+            .filter((id): id is number => typeof id === 'number' && id > 0),
+        ),
+      )
+      analytics.checkoutStarted(itemsCount, getTotal(), { productIds, categoryIds })
     }
   }, [items, navigate, orderSuccess, isProcessingPayment])
 

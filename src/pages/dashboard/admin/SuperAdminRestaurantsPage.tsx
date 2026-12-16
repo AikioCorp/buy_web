@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { UtensilsCrossed, Edit2, Trash2, X, Save, Plus, CheckCircle, XCircle, Clock } from 'lucide-react'
-import { shopsService, Shop, CreateShopData } from '../../../lib/api/shopsService'
+import { shopsService, Shop, CreateShopData, ShopAdminCounts } from '../../../lib/api/shopsService'
 import { useToast } from '../../../components/Toast'
 import { AdminPageHeader } from '../../../components/admin/AdminPageHeader'
 import { AdminKpiCard } from '../../../components/admin/AdminKpiCard'
@@ -17,6 +17,7 @@ const SuperAdminRestaurantsPage: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'pending'>('all')
   const [currentPage, setCurrentPage] = useState(1)
   const [totalCount, setTotalCount] = useState(0)
+  const [counts, setCounts] = useState<ShopAdminCounts | null>(null)
   const [editingRestaurant, setEditingRestaurant] = useState<Shop | null>(null)
   const [isEditModalOpen, setIsEditModalOpen] = useState(false)
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
@@ -27,6 +28,7 @@ const SuperAdminRestaurantsPage: React.FC = () => {
     name: '',
     slug: '',
     description: '',
+    business_type: 'restaurant',
     is_active: false
   })
   const [actionLoading, setActionLoading] = useState(false)
@@ -35,7 +37,7 @@ const SuperAdminRestaurantsPage: React.FC = () => {
 
   useEffect(() => {
     loadRestaurants()
-  }, [currentPage, searchQuery])
+  }, [currentPage, searchQuery, statusFilter])
 
   const loadRestaurants = async () => {
     try {
@@ -44,21 +46,29 @@ const SuperAdminRestaurantsPage: React.FC = () => {
       
       const response = await shopsService.getAllShopsAdmin({
         page: currentPage,
-        search: searchQuery || undefined
+        search: searchQuery.trim() || undefined,
+        business_type: 'restaurant',
+        is_active:
+          statusFilter === 'active'
+            ? true
+            : statusFilter === 'pending'
+              ? false
+              : undefined,
       })
-
-      console.log('Restaurants response:', response)
 
       if (response.data) {
         if (Array.isArray(response.data)) {
           setRestaurants(response.data)
           setTotalCount(response.data.length)
+          setCounts(null)
         } else if (response.data.results) {
           setRestaurants(response.data.results)
-          setTotalCount(response.data.count)
+          setTotalCount(response.data.count ?? response.data.results.length)
+          setCounts(response.data.counts ?? null)
         } else {
           setRestaurants([])
           setTotalCount(0)
+          setCounts(null)
         }
       }
     } catch (err: any) {
@@ -130,6 +140,7 @@ const SuperAdminRestaurantsPage: React.FC = () => {
       name: '',
       slug: '',
       description: '',
+      business_type: 'restaurant',
       is_active: false
     })
     setIsCreateModalOpen(true)
@@ -143,7 +154,10 @@ const SuperAdminRestaurantsPage: React.FC = () => {
     
     try {
       setActionLoading(true)
-      await shopsService.createShop(createFormData)
+      await shopsService.createShop({
+        ...createFormData,
+        business_type: 'restaurant',
+      })
       setIsCreateModalOpen(false)
       loadRestaurants()
       showToast('Restaurant créé avec succès', 'success')
@@ -217,23 +231,25 @@ const SuperAdminRestaurantsPage: React.FC = () => {
 
   const totalPages = Math.ceil(totalCount / pageSize)
 
-  // Stats
-  const pendingCount = (restaurants || []).filter(r => !r.is_active).length
-  const activeCount = (restaurants || []).filter(r => r.is_active).length
-  const pct = (part: number) => (restaurants.length > 0 ? Math.round((part / restaurants.length) * 100) : 0)
+  // Stats serveur prioritaires avec fallback propre sur la page courante
+  const totalRestaurants = counts?.total ?? (statusFilter === 'all' ? totalCount : restaurants.length)
+  const activeCount = counts?.active ?? (restaurants || []).filter(r => r.is_active).length
+  const pendingCount = counts?.pending ?? (restaurants || []).filter(r => !r.is_active).length
+  const pct = (part: number) => (totalRestaurants > 0 ? Math.round((part / totalRestaurants) * 100) : 0)
 
-  const filteredRestaurants = (restaurants || []).filter((r) => {
-    if (statusFilter === 'active') return r.is_active
-    if (statusFilter === 'pending') return !r.is_active
-    return true
-  })
+  const filteredRestaurants = restaurants || []
+
+  const handleStatusFilterChange = (next: 'all' | 'active' | 'pending') => {
+    setStatusFilter(next)
+    setCurrentPage(1)
+  }
 
   const activeChips: AdminActiveFilterChip[] = []
   if (statusFilter !== 'all') {
     activeChips.push({
       id: 'status',
       label: `Statut : ${statusFilter === 'active' ? 'Validés' : 'En attente'}`,
-      onRemove: () => setStatusFilter('all'),
+      onRemove: () => handleStatusFilterChange('all'),
     })
   }
   if (searchQuery.trim()) {
@@ -253,7 +269,7 @@ const SuperAdminRestaurantsPage: React.FC = () => {
         icon={<UtensilsCrossed className="w-5 h-5" />}
         title="Gestion des Restaurants"
         subtitle="Validez et gérez les restaurants partenaires de la plateforme."
-        count={totalCount}
+        count={totalRestaurants}
         countLabel="restaurants"
         onRefresh={async () => {
           setRefreshing(true)
@@ -277,12 +293,12 @@ const SuperAdminRestaurantsPage: React.FC = () => {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
         <AdminKpiCard
           label="Total"
-          value={totalCount}
+          value={totalRestaurants}
           icon={<UtensilsCrossed className="w-5 h-5" />}
           tone="indigo"
           active={statusFilter === 'all'}
           proportion={100}
-          onClick={() => setStatusFilter('all')}
+          onClick={() => handleStatusFilterChange('all')}
         />
         <AdminKpiCard
           label="Validés"
@@ -291,7 +307,7 @@ const SuperAdminRestaurantsPage: React.FC = () => {
           tone="emerald"
           active={statusFilter === 'active'}
           proportion={pct(activeCount)}
-          onClick={() => setStatusFilter((prev) => (prev === 'active' ? 'all' : 'active'))}
+          onClick={() => handleStatusFilterChange(statusFilter === 'active' ? 'all' : 'active')}
         />
         <AdminKpiCard
           label="En attente"
@@ -301,7 +317,7 @@ const SuperAdminRestaurantsPage: React.FC = () => {
           pulse
           active={statusFilter === 'pending'}
           proportion={pct(pendingCount)}
-          onClick={() => setStatusFilter((prev) => (prev === 'pending' ? 'all' : 'pending'))}
+          onClick={() => handleStatusFilterChange(statusFilter === 'pending' ? 'all' : 'pending')}
         />
       </div>
 
@@ -313,12 +329,12 @@ const SuperAdminRestaurantsPage: React.FC = () => {
         }}
         searchPlaceholder="Rechercher un restaurant..."
         pills={[
-          { id: 'all', label: 'Tous', count: restaurants.length },
+          { id: 'all', label: 'Tous', count: totalRestaurants },
           { id: 'active', label: 'Validés', count: activeCount },
           { id: 'pending', label: 'En attente', count: pendingCount },
         ]}
         activePillId={statusFilter}
-        onPillChange={(id) => setStatusFilter(id as 'all' | 'active' | 'pending')}
+        onPillChange={(id) => handleStatusFilterChange(id as 'all' | 'active' | 'pending')}
         chips={activeChips}
         onResetAll={() => {
           setStatusFilter('all')

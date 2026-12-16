@@ -9,11 +9,12 @@ import { AuthLayout } from './components/AuthLayout'
 import { ProtectedRoute } from './components/ProtectedRoute'
 import { ProtectedRouteByRole } from './components/ProtectedRouteByRole'
 import { DashboardWelcomePopup } from './components/DashboardWelcomePopup'
-import { usePageTracking } from './hooks/useAnalytics'
+import { useAuthTracking, usePageTracking } from './hooks/useAnalytics'
 import { HomePage } from './pages/HomePage'
 
 function AnalyticsTracker() {
   usePageTracking()
+  useAuthTracking()
   return null
 }
 import { ShopsPage } from './pages/ShopsPage'

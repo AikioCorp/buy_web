@@ -139,7 +139,7 @@ export function RegisterPage() {
       password: finalPassword,
       first_name: firstName,
       last_name: lastName,
-      phone: phoneNumber,
+      phone: phoneNumber ? (phoneNumber.length === 8 && !phoneNumber.startsWith('+') ? `+223${phoneNumber}` : phoneNumber) : '',
       is_seller: role === 'vendor',
       store_name: role === 'vendor' ? shopName : undefined,
       store_description: role === 'vendor' ? shopDescription : undefined,

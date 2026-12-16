@@ -3,6 +3,7 @@ import { Save, UserCircle, Camera } from 'lucide-react'
 import { useAuthStore } from '@/store/authStore'
 import { useProfile } from '../../../hooks/useProfile'
 import { profileService } from '../../../lib/api'
+import { getDisplayEmail, getDisplayPhone } from '../../../lib/userContact'
 
 const ProfilePage: React.FC = () => {
   const { user, loadUser } = useAuthStore()
@@ -179,7 +180,7 @@ const ProfilePage: React.FC = () => {
                       type="text"
                       name="phone"
                       className="w-full px-3 py-2 border border-gray-300 rounded-md"
-                      defaultValue={profile?.phone || ''}
+                      defaultValue={getDisplayPhone(profile?.phone || user?.phone, user?.email) || ''}
                       placeholder="+223 XX XX XX XX"
                     />
                   </div>
@@ -190,7 +191,8 @@ const ProfilePage: React.FC = () => {
                     <input
                       type="email"
                       className="w-full px-3 py-2 border border-gray-300 rounded-md bg-gray-50"
-                      defaultValue={user?.email || ''}
+                      defaultValue={getDisplayEmail(user?.email) || ''}
+                      placeholder="Aucun email renseigné"
                       readOnly
                     />
                   </div>

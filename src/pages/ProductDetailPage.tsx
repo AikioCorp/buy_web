@@ -16,7 +16,7 @@ import { Button } from '@/components/Button'
 import { SmartBackButton } from '@/components/SmartBackButton'
 import { Package, Store, ShoppingCart, Heart, Share2, ChevronLeft, ChevronRight, Star, Truck, Shield, RefreshCw, Check, MessageCircle, X, ZoomIn } from 'lucide-react'
 import { useProductTracking } from '@/hooks/useAnalytics'
-import analytics from '@/lib/analytics/tracker'
+import { personalizationService } from '@/lib/api/personalizationService'
 import { PromoCountdown } from '@/components/PromoCountdown'
 import { formatPrice } from '@/lib/utils'
 import { setAuthReturnTo } from '@/lib/authRedirect'
@@ -154,31 +154,26 @@ export function ProductDetailPage() {
 
   const loadSimilarProducts = async (currentProduct: Product) => {
     try {
-      if (user) {
-        const personalizedResponse = await apiClient.get<any>(
-          '/api/analytics/recommendations/me?limit=6',
-        )
-        const personalizedPayload =
-          personalizedResponse.data?.data || personalizedResponse.data
-        const personalizedResults = Array.isArray(personalizedPayload?.results)
-          ? personalizedPayload.results
-          : []
-        const personalizedProducts = personalizedResults
-          .map((item: any) => item?.product || item)
-          .filter((item: Product) => item && item.id !== currentProduct.id && isProductAvailableForClient(item))
-          .slice(0, 4)
+      const feed = await personalizationService.getFeed({
+        context: 'product_detail',
+        product_id: currentProduct.id,
+        limit: 6,
+      })
+      const personalizedProducts = feed.items
+        .map((item) => item.product)
+        .filter((item: Product) => item && item.id !== currentProduct.id && isProductAvailableForClient(item))
+        .slice(0, 6)
 
-        if (personalizedProducts.length > 0) {
-          setSimilarProducts(personalizedProducts)
-          return
-        }
+      if (personalizedProducts.length > 0) {
+        setSimilarProducts(personalizedProducts)
+        return
       }
 
       const categoryId = currentProduct.category?.id || (currentProduct as any).category_id
       if (categoryId) {
         const response = await productsService.getProducts({
           category_id: categoryId,
-          page_size: 5,
+          page_size: 7,
           light: true,
         })
         if (response.data?.results) {
@@ -186,7 +181,7 @@ export function ProductDetailPage() {
           const filtered = response.data.results.filter(
             (p: Product) => p.id !== currentProduct.id && isProductAvailableForClient(p)
           )
-          setSimilarProducts(filtered.slice(0, 4))
+          setSimilarProducts(filtered.slice(0, 6))
         }
       }
     } catch (error) {
@@ -304,14 +299,12 @@ export function ProductDetailPage() {
   const handleAddToCart = () => {
     if (product && requireOrderable() && requireVariant()) {
       addItem(product, quantity, selectedVariantId)
-      analytics.addToCart(product.id, product.name, quantity, getPrice())
       showToast(`${product.name} ajouté au panier !`, 'success')
     }
   }
 
   const handleBuyNow = () => {
     if (product && requireOrderable() && requireVariant()) {
-      analytics.addToCart(product.id, product.name, quantity, getPrice())
       addItem(product, quantity, selectedVariantId)
       if (!user) {
         // Mémoriser le retour checkout (filet de sécurité si reload pendant l'OTP)

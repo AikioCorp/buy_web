@@ -5,6 +5,13 @@
 import { apiClient } from './apiClient';
 
 export type ShopStatus = 'pending' | 'approved' | 'rejected' | 'suspended';
+export type ShopBusinessType = 'shop' | 'restaurant';
+
+export interface ShopAdminCounts {
+  total: number;
+  active: number;
+  pending: number;
+}
 
 export interface Shop {
   id: number;
@@ -17,6 +24,7 @@ export interface Shop {
   banner_url?: string | null;
   city?: string;
   category?: string;
+  business_type?: ShopBusinessType;
   rating?: number;
   products_count?: number;
   is_active: boolean;
@@ -62,6 +70,7 @@ export interface CreateShopData {
   name: string;
   slug: string;
   description?: string;
+  business_type?: ShopBusinessType;
   is_active?: boolean;
   // Images
   logo_url?: string | null;
@@ -84,6 +93,7 @@ export interface ShopsListResponse {
   next: string | null;
   previous: string | null;
   results: Shop[];
+  counts?: ShopAdminCounts;
 }
 
 export const shopsService = {
@@ -283,6 +293,7 @@ export const shopsService = {
       delivery_available: data.delivery_available !== false,
       // Don't send is_active - let backend set it to false for vendors
     };
+    if (data.business_type !== undefined) storeData.business_type = data.business_type;
 
     if (import.meta.env.DEV) {
       console.log('📝 Creating shop with data:', storeData);
@@ -314,6 +325,7 @@ export const shopsService = {
     if (data.email !== undefined) storeData.email = data.email;
     if (data.delivery_base_fee !== undefined) storeData.delivery_base_fee = data.delivery_base_fee;
     if (data.delivery_available !== undefined) storeData.delivery_available = data.delivery_available;
+    if (data.business_type !== undefined) storeData.business_type = data.business_type;
     if (data.is_active !== undefined) storeData.is_active = data.is_active;
 
     return apiClient.patch<Shop>(`/api/shops/${id}`, storeData);
@@ -336,13 +348,15 @@ export const shopsService = {
     page?: number;
     search?: string;
     is_active?: boolean;
-  }) {
+    business_type?: ShopBusinessType;
+  }): Promise<{ data: ShopsListResponse | undefined; status?: number }> {
     try {
       const queryParams = new URLSearchParams();
       queryParams.append('include_inactive', 'true'); // Admin sees all shops
       if (params?.page) queryParams.append('page', params.page.toString());
       if (params?.search) queryParams.append('search', params.search);
       if (params?.is_active !== undefined) queryParams.append('is_active', params.is_active.toString());
+      if (params?.business_type) queryParams.append('business_type', params.business_type);
 
       const endpoint = `/api/shops?${queryParams.toString()}`;
       const response = await apiClient.get<ShopsListResponse | Shop[]>(endpoint);

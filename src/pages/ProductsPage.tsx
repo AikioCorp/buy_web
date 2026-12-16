@@ -8,6 +8,7 @@ import { useFavoritesStore } from '../store/favoritesStore'
 import { useCartStore } from '../store/cartStore'
 import { useToast } from '../components/Toast'
 import { formatPrice } from '@/lib/utils'
+import analytics from '../lib/analytics/tracker'
 
 interface CategoryItem {
   id: number
@@ -135,6 +136,8 @@ export function ProductsPage() {
   const [hasMore, setHasMore] = useState(true)
   const [totalCount, setTotalCount] = useState(0)
   const observerTarget = useRef<HTMLDivElement>(null)
+  const lastTrackedQueryRef = useRef<string>('')
+  const lastTrackedCategoryRef = useRef<string>('')
   const { toggleFavorite, isFavorite } = useFavoritesStore()
   const { showToast } = useToast()
 
@@ -191,8 +194,26 @@ export function ProductsPage() {
         : response.results
 
       if (page === 0) {
+        const initialCount = SYNTHETIC_CATEGORY_SLUGS.has(category) ? pageResults.length : response.count
         setProducts(pageResults as any)
-        setTotalCount(SYNTHETIC_CATEGORY_SLUGS.has(category) ? pageResults.length : response.count)
+        setTotalCount(initialCount)
+
+        const trimmedSearch = search.trim()
+        const searchKey = `${trimmedSearch}|${category}`
+        if (trimmedSearch && lastTrackedQueryRef.current !== searchKey) {
+          lastTrackedQueryRef.current = searchKey
+          analytics.search?.(trimmedSearch, initialCount, category || undefined)
+        } else if (!trimmedSearch) {
+          lastTrackedQueryRef.current = ''
+        }
+
+        if (category && lastTrackedCategoryRef.current !== category) {
+          lastTrackedCategoryRef.current = category
+          const matchedCategory = VIRTUAL_HOME_CATEGORIES.find((c) => c.slug === category)
+          analytics.categoryView?.(category, matchedCategory?.name, initialCount)
+        } else if (!category) {
+          lastTrackedCategoryRef.current = ''
+        }
       } else {
         setProducts(prev => [...prev, ...pageResults] as any)
         setTotalCount(prev => prev + pageResults.length)

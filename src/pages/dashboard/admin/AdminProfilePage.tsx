@@ -6,6 +6,7 @@ import {
 import { useAuthStore } from '../../../stores/authStore'
 import { authService } from '../../../lib/api/authService'
 import { useToast } from '../../../components/Toast'
+import { getDisplayEmail, getDisplayPhone, isSyntheticPhoneEmail } from '../../../lib/userContact'
 
 const AdminProfilePage: React.FC = () => {
   const { showToast } = useToast()
@@ -33,8 +34,8 @@ const AdminProfilePage: React.FC = () => {
       setFormData({
         first_name: user.first_name || '',
         last_name: user.last_name || '',
-        email: user.email || '',
-        phone: (user as any).phone || '',
+        email: getDisplayEmail(user.email) || '',
+        phone: getDisplayPhone((user as any).phone, user.email) || '',
         address: (user as any).address || '',
         avatar: (user as any).avatar || ''
       })
@@ -44,7 +45,11 @@ const AdminProfilePage: React.FC = () => {
   const handleSaveProfile = async () => {
     try {
       setSaving(true)
-      await authService.updateProfile(formData)
+      const payload = { ...formData }
+      if (!payload.email.trim() && isSyntheticPhoneEmail(user?.email)) {
+        delete (payload as Partial<typeof formData>).email
+      }
+      await authService.updateProfile(payload)
       await loadUser()
       showToast('Profil mis à jour avec succès!', 'success')
     } catch (err: any) {
@@ -75,9 +80,12 @@ const AdminProfilePage: React.FC = () => {
     }
   }
 
+  const displayEmail = getDisplayEmail(user?.email)
+  const displayPhone = getDisplayPhone((user as any)?.phone, user?.email)
+
   const userInitials = user?.first_name && user?.last_name
     ? `${user.first_name[0]}${user.last_name[0]}`
-    : user?.email?.substring(0, 2).toUpperCase() || 'AD'
+    : (displayEmail || user?.username)?.substring(0, 2).toUpperCase() || 'AD'
 
   const displayRole = user?.is_superuser ? 'Super Admin' : user?.is_staff ? 'Administrateur' : 'Utilisateur'
 
@@ -106,7 +114,7 @@ const AdminProfilePage: React.FC = () => {
                 ? `${user.first_name} ${user.last_name}`
                 : user?.username || 'Mon Profil'}
             </h1>
-            <p className="text-white/80 mt-1">{user?.email}</p>
+            <p className="text-white/80 mt-1">{displayEmail || displayPhone || ''}</p>
             <div className="flex items-center gap-2 mt-3">
               <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-white/20 backdrop-blur-sm rounded-lg text-sm font-medium">
                 <Shield size={14} />

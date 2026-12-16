@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '@/store/authStore';
 import { apiClient } from '../lib/api';
 import { consumeAuthReturnTo, roleBasedRedirect } from '@/lib/authRedirect';
+import { buildPostHogPersonProperties, identifyPostHogUser } from '@/lib/analytics/posthog';
+import analytics from '@/lib/analytics/tracker';
 
 export function AuthCallback() {
   const navigate = useNavigate();
@@ -58,6 +60,10 @@ export function AuthCallback() {
             isLoading: false,
             error: null,
           });
+          if (userData?.id) {
+            identifyPostHogUser(String(userData.id), buildPostHogPersonProperties(userData, userRole));
+          }
+          analytics.userLoggedIn('oauth', userRole);
 
           // Priorité : returnTo depuis le parcours d'achat (sessionStorage),
           // sinon redirection par rôle.
@@ -92,13 +98,18 @@ export function AuthCallback() {
 
           if (!createResult.error && createResult.data) {
             apiClient.setToken(token);
+            const createdUser = createResult.data.user || createResult.data;
             useAuthStore.setState({
-              user: createResult.data.user || createResult.data,
+              user: createdUser,
               isAuthenticated: true,
               role: 'client',
               isLoading: false,
               error: null,
             });
+            if (createdUser?.id) {
+              identifyPostHogUser(String(createdUser.id), buildPostHogPersonProperties(createdUser, 'client'));
+            }
+            analytics.userSignedUp('oauth', 'client', false);
             navigate('/');
           } else {
             setError('Erreur lors de la création du profil');

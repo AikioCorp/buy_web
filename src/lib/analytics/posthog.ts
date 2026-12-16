@@ -1,13 +1,64 @@
 /**
- * Lightweight optional PostHog integration.
+ * Lightweight optional PostHog integration (US Cloud + /ingest relay in production).
  * Activates only when VITE_POSTHOG_KEY is configured.
  * Never throws or blocks rendering when unconfigured.
  */
 
-const POSTHOG_KEY = (import.meta.env.VITE_POSTHOG_KEY || '').trim()
-const POSTHOG_HOST = (import.meta.env.VITE_POSTHOG_HOST || 'https://us.i.posthog.com')
-  .trim()
-  .replace(/\/+$/, '')
+function getPostHogKey(): string {
+  return (import.meta.env.VITE_POSTHOG_KEY || '').trim()
+}
+
+function getPostHogHost(): string {
+  const defaultHost = import.meta.env.PROD ? '/ingest' : 'https://us.i.posthog.com'
+  return (import.meta.env.VITE_POSTHOG_HOST || defaultHost)
+    .trim()
+    .replace(/\/+$/, '')
+}
+
+function getPostHogUiHost(): string {
+  return (import.meta.env.VITE_POSTHOG_UI_HOST || 'https://us.posthog.com')
+    .trim()
+    .replace(/\/+$/, '')
+}
+
+export function resolvePostHogScriptSrc(host: string): string {
+  const normalized = host.trim().replace(/\/+$/, '')
+  if (normalized.includes('.i.posthog.com')) {
+    return `${normalized.replace('.i.posthog.com', '-assets.i.posthog.com')}/static/array.js`
+  }
+  return `${normalized}/static/array.js`
+}
+
+export function buildPostHogPersonProperties(
+  user: {
+    id?: string | number
+    email?: string | null
+    username?: string | null
+    first_name?: string | null
+    last_name?: string | null
+    role?: string | null
+    is_seller?: boolean
+    is_staff?: boolean
+    is_superuser?: boolean
+  } | null | undefined,
+  roleOverride?: string | null,
+): Record<string, unknown> {
+  if (!user) return {}
+  const email = typeof user.email === 'string' && user.email && !user.email.includes('@phone.buymore.ml')
+    ? user.email
+    : undefined
+  const name = [user.first_name, user.last_name].filter(Boolean).join(' ').trim() || undefined
+  const props: Record<string, unknown> = {
+    role: roleOverride || user.role || 'client',
+    is_seller: Boolean(user.is_seller),
+    is_staff: Boolean(user.is_staff),
+    is_superuser: Boolean(user.is_superuser),
+  }
+  if (email) props.email = email
+  if (user.username) props.username = user.username
+  if (name) props.name = name
+  return props
+}
 
 interface PostHogLike {
   init?: (key: string, config?: Record<string, unknown>) => void
@@ -28,15 +79,18 @@ declare global {
 let initialized = false
 
 export function isPostHogEnabled(): boolean {
-  return POSTHOG_KEY.length > 0
+  return getPostHogKey().length > 0
 }
 
 export function initPostHog(): boolean {
-  if (initialized || !isPostHogEnabled() || typeof window === 'undefined' || typeof document === 'undefined') {
+  const key = getPostHogKey()
+  if (initialized || !key || typeof window === 'undefined' || typeof document === 'undefined') {
     return initialized
   }
 
   try {
+    const host = getPostHogHost()
+    const uiHost = getPostHogUiHost()
     const w = window as unknown as Record<string, any>
     const d = document
 
@@ -80,7 +134,7 @@ export function initPostHog(): boolean {
         script.type = 'text/javascript'
         script.async = true
         script.crossOrigin = 'anonymous'
-        script.src = `${POSTHOG_HOST.replace('.i.posthog.com', '-assets.i.posthog.com')}/static/array.js`
+        script.src = resolvePostHogScriptSrc(host)
         const firstScript = d.getElementsByTagName('script')[0]
         if (firstScript?.parentNode) {
           firstScript.parentNode.insertBefore(script, firstScript)
@@ -90,8 +144,9 @@ export function initPostHog(): boolean {
       }
     }
 
-    window.posthog?.init?.(POSTHOG_KEY, {
-      api_host: POSTHOG_HOST,
+    window.posthog?.init?.(key, {
+      api_host: host,
+      ui_host: uiHost,
       capture_pageview: false,
       capture_pageleave: true,
       person_profiles: 'identified_only',
@@ -150,4 +205,9 @@ export function resetPostHog(): void {
   } catch {
     // Non-blocking
   }
+}
+
+/** @internal Used by tests to reset initialization flag between cases */
+export function __resetPostHogInitForTests(): void {
+  initialized = false
 }

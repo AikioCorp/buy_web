@@ -10,7 +10,18 @@ import {
 import { Product, productsService, isProductAvailableForClient, isProductOutOfStock } from '../lib/api/productsService'
 import { categoriesService } from '../lib/api/categoriesService'
 import { shopsService, Shop } from '../lib/api/shopsService'
-import { homepageService, HeroSlider, PromoBanner, FeaturedProduct, getActiveFeaturedProducts } from '../lib/api/homepageService'
+import {
+  homepageService,
+  HeroSlider,
+  PromoBanner,
+  FeaturedProduct,
+  DynamicHomepageSection,
+  DEFAULT_HOMEPAGE_SECTIONS,
+  getActiveFeaturedProducts,
+  normalizeHexColor,
+  getReadableTextColor,
+  shiftHexColor,
+} from '../lib/api/homepageService'
 import { flashSalesService, ActiveFlashSale } from '../lib/api/flashSalesService'
 import { newsletterService } from '../lib/api/newsletterService'
 import { useCartStore } from '../store/cartStore'
@@ -19,6 +30,17 @@ import { useToast } from '../components/Toast'
 import { formatAmount } from '@/lib/utils'
 import { IS_CHRISTMAS_THEME } from '../config/seasonalTheme'
 import { ChristmasSnow } from '../components/ChristmasSnow'
+import {
+  personalizationService,
+  resolveFeedBadge,
+  type PersonalizedFeedItem,
+  type PersonalizationMode,
+} from '../lib/api/personalizationService'
+import {
+  computeLocalSectionOrder,
+  recordProductView,
+  type HomeSectionKey,
+} from '../lib/analytics/visitorSignals'
 
 // Composant de chargement progressif - les sections ne se rendent que quand elles sont visibles
 const LazySection = ({ children, fallback, rootMargin = '200px' }: { children: React.ReactNode, fallback?: React.ReactNode, rootMargin?: string }) => {
@@ -337,12 +359,13 @@ export function HomePage() {
   const [currentPromoBanner, setCurrentPromoBanner] = useState(0)
   const [featuredTopVentes, setFeaturedTopVentes] = useState<any[]>([])
   const [featuredNoel, setFeaturedNoel] = useState<FeaturedProduct[]>([])
+  const [dynamicSections, setDynamicSections] = useState<DynamicHomepageSection[] | null>(null)
   const [activeFlashSales, setActiveFlashSales] = useState<ActiveFlashSale[]>([])
   const [apiPromoProducts, setApiPromoProducts] = useState<any[]>([])
 
   const [countdown, setCountdown] = useState({ days: 0, hours: 0, minutes: 0, seconds: 0 })
   const [popularScrollRef, setPopularScrollRef] = useState<HTMLDivElement | null>(null)
-  const [noelScrollRef, setNoelScrollRef] = useState<HTMLDivElement | null>(null)
+  const dynamicSectionScrollRefs = useRef<Record<string, HTMLDivElement | null>>({})
   const [menScrollRef, setMenScrollRef] = useState<HTMLDivElement | null>(null)
   const [womenScrollRef, setWomenScrollRef] = useState<HTMLDivElement | null>(null)
   const [electronicsScrollRef, setElectronicsScrollRef] = useState<HTMLDivElement | null>(null)
@@ -352,6 +375,20 @@ export function HomePage() {
   const [beautyScrollRef, setBeautyScrollRef] = useState<HTMLDivElement | null>(null)
   const [kitchenScrollRef, setKitchenScrollRef] = useState<HTMLDivElement | null>(null)
   const [recentlyViewedProducts, setRecentlyViewedProducts] = useState<any[]>([])
+  const [recentScrollRef, setRecentScrollRef] = useState<HTMLDivElement | null>(null)
+  const [personalizedScrollRef, setPersonalizedScrollRef] = useState<HTMLDivElement | null>(null)
+  const [personalizedFeed, setPersonalizedFeed] = useState<{
+    mode: PersonalizationMode
+    title: string
+    items: PersonalizedFeedItem[]
+  }>({
+    mode: 'cold_start',
+    title: 'Tendances BuyMore',
+    items: [],
+  })
+  const [sectionOrder, setSectionOrder] = useState<HomeSectionKey[]>(() =>
+    computeLocalSectionOrder(),
+  )
   const [isAutoScrollPaused, setIsAutoScrollPaused] = useState(false)
 
   const loadHomepageProducts = async () => {
@@ -469,6 +506,10 @@ export function HomePage() {
             setFeaturedNoel(response.data.featuredProducts.noel)
           }
         }
+        // Charger les sections dynamiques (Noël + futures sections créées en admin)
+        if (Array.isArray(response.data.sections)) {
+          setDynamicSections(response.data.sections)
+        }
       }
     } catch (error) {
       console.error('Erreur chargement contenu homepage:', error)
@@ -583,6 +624,28 @@ export function HomePage() {
     return () => clearInterval(interval)
   }, [heroSliders.length, isAutoScrollPaused])
 
+  // Charger le flux de personnalisation (non bloquant, anonyme + connecté)
+  useEffect(() => {
+    let cancelled = false
+    personalizationService
+      .getFeed({ context: 'home', limit: 12 })
+      .then((feed) => {
+        if (cancelled) return
+        setSectionOrder(feed.section_order)
+        setPersonalizedFeed({
+          mode: feed.mode,
+          title: feed.title,
+          items: feed.items,
+        })
+      })
+      .catch(() => {
+        // Fallback déjà initialisé localement
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
   // Charger les produits vus récemment depuis le localStorage au chargement
   useEffect(() => {
     try {
@@ -640,6 +703,13 @@ export function HomePage() {
       const updated = [minimal, ...filtered].slice(0, 12)
       localStorage.setItem(RECENTLY_VIEWED_KEY, JSON.stringify(updated))
       setRecentlyViewedProducts(updated)
+      recordProductView({
+        product_id: product.id,
+        category_id: product.category_id ?? product.category?.id,
+        category_slug: typeof product.category === 'object' ? product.category?.slug : undefined,
+        category_name: typeof product.category === 'object' ? product.category?.name : typeof product.category === 'string' ? product.category : undefined,
+        store_id: product.store_id ?? product.store?.id ?? product.shop?.id,
+      })
     } catch (error) {
       console.warn('Erreur enregistrement produit vu récemment', error)
     }
@@ -1153,11 +1223,80 @@ export function HomePage() {
       .slice(0, MAX_PRODUCTS_PER_SECTION)
   }, [allProducts])
 
-  // Produits actifs de la section dédiée Spécial Noël
+  // Produits actifs de la section dédiée Spécial Noël (fallback rétrocompatible)
   const christmasProducts = useMemo(
     () => getActiveFeaturedProducts(featuredNoel).slice(0, MAX_PRODUCTS_PER_SECTION),
     [featuredNoel]
   )
+
+  // Sections dynamiques actives (non système, avec au moins 1 produit disponible), triées par position
+  const activeDynamicSections = useMemo(() => {
+    if (Array.isArray(dynamicSections)) {
+      const now = new Date()
+      return [...dynamicSections]
+        .filter((sec) => {
+          if (!sec || sec.is_system || sec.is_active === false || sec.show_on_web === false) {
+            return false
+          }
+          if (sec.starts_at && now < new Date(sec.starts_at)) return false
+          if (sec.ends_at && now > new Date(sec.ends_at)) return false
+          return true
+        })
+        .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+        .map((sec) => ({
+          section: sec,
+          products: getActiveFeaturedProducts(sec.products).slice(0, MAX_PRODUCTS_PER_SECTION),
+        }))
+        .filter((entry) => entry.products.length > 0)
+    }
+
+    // Rétrocompatibilité si l'API ne renvoie pas encore `sections`
+    if (IS_CHRISTMAS_THEME && christmasProducts.length > 0) {
+      const fallbackNoel =
+        DEFAULT_HOMEPAGE_SECTIONS.find((s) => s.slug === 'noel') || {
+          slug: 'noel',
+          title: 'Spécial Noël & Idées Cadeaux',
+          subtitle: 'Nos meilleures idées cadeaux choisies pour célébrer les fêtes de fin d’année',
+          emoji: '🎄',
+          badge_text: 'Sélection Fêtes',
+          bg_color: '#7f1119',
+          accent_color: '#f4d35e',
+          position: 4,
+          is_active: true,
+          is_system: false,
+          show_on_web: true,
+          show_on_mobile: true,
+        }
+      return [{ section: fallbackNoel, products: christmasProducts }]
+    }
+
+    return []
+  }, [dynamicSections, christmasProducts])
+
+  // Rail personnalisé "Sélectionné pour vous" / "Tendances BuyMore" (jamais vide)
+  const displayedPersonalizedItems = useMemo<PersonalizedFeedItem[]>(() => {
+    if (personalizedFeed.items.length > 0) {
+      return personalizedFeed.items.slice(0, 12)
+    }
+    const pool = [...apiPromoProducts, ...bestSellers, ...allProducts]
+    const seen = new Set<number>()
+    const fallbackItems: PersonalizedFeedItem[] = []
+    for (const product of pool) {
+      if (!product || seen.has(product.id) || !isProductAvailableForClient(product)) continue
+      seen.add(product.id)
+      fallbackItems.push({
+        product,
+        badge: resolveFeedBadge({ product }),
+      })
+      if (fallbackItems.length >= 12) break
+    }
+    return fallbackItems
+  }, [personalizedFeed.items, apiPromoProducts, bestSellers, allProducts])
+
+  const personalizedSectionTitle =
+    personalizedFeed.mode === 'personalized'
+      ? personalizedFeed.title || 'Sélectionné pour vous'
+      : personalizedFeed.title || 'Tendances BuyMore'
   
   // Calculer le pourcentage de réduction réel
   const getDiscountPercent = (product: any) => {
@@ -1203,7 +1342,19 @@ export function HomePage() {
     navigate(`/products/${product.slug || product.id}`)
   }
 
-  const ProductCard = ({ product, index, showDiscount = false, dark = false }: { product: any, index: number, showDiscount?: boolean, dark?: boolean }) => {
+  const ProductCard = ({
+    product,
+    index,
+    showDiscount = false,
+    dark = false,
+    personalizationBadge,
+  }: {
+    product: any
+    index: number
+    showDiscount?: boolean
+    dark?: boolean
+    personalizationBadge?: string
+  }) => {
     if (!isProductAvailableForClient(product)) return null
     const outOfStock = isProductOutOfStock(product)
     const discountPercent = getDiscountPercent(product)
@@ -1289,6 +1440,11 @@ export function HomePage() {
           </div>
         </div>
         <div className="p-3">
+          {personalizationBadge && (
+            <span className="inline-block mb-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#0f4c2b]/10 text-[#0f4c2b] border border-[#0f4c2b]/15">
+              {personalizationBadge}
+            </span>
+          )}
           <p className={`text-xs mb-0.5 ${dark ? 'text-white/70' : 'text-gray-400'}`}>{product.store?.name || product.shop?.name || (typeof product.category === 'string' ? product.category : product.category?.name) || 'BuyMore'}</p>
           <h3 className={`font-medium text-sm line-clamp-2 mb-1 transition-colors ${dark ? 'text-white group-hover:text-white/80' : 'text-gray-900 group-hover:text-green-600'}`}>{product.name}</h3>
           <div className="flex items-center gap-1 mb-1">
@@ -1641,166 +1797,217 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* Rayon dédié Spécial Noël & Idées Cadeaux */}
-      {IS_CHRISTMAS_THEME && christmasProducts.length > 0 && (
-        <section
-          aria-label="Spécial Noël et Idées Cadeaux"
-          className="relative overflow-hidden py-8 md:py-10 bg-gradient-to-r from-[#7f1119] via-[#b91c28] to-[#0f4c2b] border-y-2 border-[#f4d35e]/70"
-        >
-          <ChristmasSnow variant="subtle" />
-          <div className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-transparent via-[#f4d35e] to-transparent opacity-80" />
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1 bg-gradient-to-r from-transparent via-[#f4d35e] to-transparent opacity-80" />
+      {/* Sections dynamiques actives (Spécial Noël, Ramadan, Tabaski, Soldes, etc.) */}
+      {activeDynamicSections.map(({ section: dynSection, products: sectionProducts }) => {
+        const bgHex = normalizeHexColor(dynSection.bg_color, '#0f4c2b')
+        const accentHex = normalizeHexColor(dynSection.accent_color, '#e8d20c')
+        const bgTextColor = getReadableTextColor(bgHex)
+        const accentTextColor = getReadableTextColor(accentHex)
+        const isNoelSection = dynSection.slug === 'noel'
+        const displayTitle =
+          dynSection.emoji && !dynSection.title.startsWith(dynSection.emoji)
+            ? `${dynSection.emoji} ${dynSection.title}`
+            : dynSection.title
+        const shortChipLabel = dynSection.badge_text || dynSection.title
 
-          <div className="container mx-auto px-4 relative z-10">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-              <div className="flex items-center gap-3.5">
-                <div className="w-12 h-12 rounded-2xl bg-[#0f4c2b]/80 border border-[#f4d35e]/60 flex items-center justify-center shadow-lg text-2xl">
-                  🎄
-                </div>
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-xl md:text-2xl font-extrabold text-white tracking-tight">
-                      🎄 Spécial Noël &amp; Idées Cadeaux
-                    </h2>
-                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#f4d35e] text-[#7f1119] shadow-sm">
-                      Sélection Fêtes
-                    </span>
+        return (
+          <section
+            key={dynSection.slug}
+            aria-label={dynSection.title}
+            data-dynamic-section={dynSection.slug}
+            className="relative overflow-hidden py-8 md:py-10 border-y-2"
+            style={{
+              background: `linear-gradient(120deg, ${bgHex} 0%, ${shiftHexColor(bgHex, 24)} 55%, ${shiftHexColor(bgHex, -18)} 100%)`,
+              borderColor: `${accentHex}b3`,
+              color: bgTextColor,
+            }}
+          >
+            {isNoelSection && <ChristmasSnow variant="subtle" />}
+            <div
+              className="pointer-events-none absolute inset-x-0 top-0 h-1 opacity-80"
+              style={{ background: `linear-gradient(to right, transparent, ${accentHex}, transparent)` }}
+            />
+            <div
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-1 opacity-80"
+              style={{ background: `linear-gradient(to right, transparent, ${accentHex}, transparent)` }}
+            />
+
+            <div className="container mx-auto px-4 relative z-10">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+                <div className="flex items-center gap-3.5">
+                  <div
+                    className="w-12 h-12 rounded-2xl flex items-center justify-center shadow-lg text-2xl border shrink-0"
+                    style={{
+                      backgroundColor: 'rgba(255,255,255,0.14)',
+                      borderColor: `${accentHex}99`,
+                    }}
+                  >
+                    {dynSection.emoji || '✨'}
                   </div>
-                  <p className="text-white/85 text-sm mt-0.5">
-                    Nos meilleures idées cadeaux choisies pour célébrer les fêtes de fin d’année
-                  </p>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-xl md:text-2xl font-extrabold tracking-tight" style={{ color: bgTextColor }}>
+                        {displayTitle}
+                      </h2>
+                      {dynSection.badge_text && (
+                        <span
+                          className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold shadow-sm"
+                          style={{ backgroundColor: accentHex, color: accentTextColor }}
+                        >
+                          {dynSection.badge_text}
+                        </span>
+                      )}
+                    </div>
+                    {dynSection.subtitle && (
+                      <p className="text-sm mt-0.5 opacity-90" style={{ color: bgTextColor }}>
+                        {dynSection.subtitle}
+                      </p>
+                    )}
+                  </div>
                 </div>
+
+                <Link
+                  to={`/deals?section=${encodeURIComponent(dynSection.slug)}`}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-sm font-bold hover:opacity-90 transition-opacity shadow-md self-start sm:self-auto whitespace-nowrap"
+                  style={{ backgroundColor: accentHex, color: accentTextColor }}
+                >
+                  Voir tout <ArrowRight className="w-4 h-4" />
+                </Link>
               </div>
 
-              <Link
-                to="/deals?section=noel"
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-[#f4d35e] text-[#0f4c2b] text-sm font-bold hover:bg-[#fae082] transition-colors shadow-md self-start sm:self-auto whitespace-nowrap"
-              >
-                Voir tout <ArrowRight className="w-4 h-4" />
-              </Link>
-            </div>
-
-            <div className="relative group">
-              {christmasProducts.length > 4 && (
-                <>
-                  <button
-                    type="button"
-                    aria-label="Produits Noël précédents"
-                    onClick={() => noelScrollRef?.scrollBy({ left: -320, behavior: 'smooth' })}
-                    className="hidden md:flex absolute left-0 top-1/2 z-20 h-10 w-10 -translate-x-3 -translate-y-1/2 items-center justify-center rounded-full bg-white text-[#7f1119] shadow-lg transition-all hover:bg-[#f4d35e] hover:text-[#0f4c2b] group-hover:translate-x-0 group-hover:opacity-100 opacity-0"
-                  >
-                    <ChevronLeft className="w-5 h-5" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Produits Noël suivants"
-                    onClick={() => noelScrollRef?.scrollBy({ left: 320, behavior: 'smooth' })}
-                    className="hidden md:flex absolute right-0 top-1/2 z-20 h-10 w-10 translate-x-3 -translate-y-1/2 items-center justify-center rounded-full bg-white text-[#7f1119] shadow-lg transition-all hover:bg-[#f4d35e] hover:text-[#0f4c2b] group-hover:translate-x-0 group-hover:opacity-100 opacity-0"
-                  >
-                    <ChevronRight className="w-5 h-5" />
-                  </button>
-                </>
-              )}
-
-              <div
-                ref={setNoelScrollRef}
-                className="-mx-4 flex gap-4 overflow-x-auto px-4 pb-2 scrollbar-hide snap-x snap-mandatory scroll-smooth"
-              >
-                {christmasProducts.map((product: any) => {
-                  const outOfStock = isProductOutOfStock(product)
-                  const bp = Number(product.base_price) || 0
-                  const pp = Number(product.promo_price) || 0
-                  const now = new Date()
-                  const startOk = !product.promo_start_date || now >= new Date(product.promo_start_date)
-                  const endOk = !product.promo_end_date || now <= new Date(product.promo_end_date)
-                  const hasDiscount = pp > 0 && pp < bp && startOk && endOk
-                  const discountPercent = hasDiscount ? Math.round((1 - pp / bp) * 100) : 0
-                  const finalPrice = hasDiscount ? product.promo_price : product.base_price
-                  const imageUrl = getImageUrl(product) || product.media?.[0]?.image_url || product.images?.[0]?.image_url
-
-                  return (
-                    <Link
-                      key={product.id}
-                      to={`/products/${product.slug || product.id}`}
-                      onClick={() => handleProductClick(product)}
-                      className="group/card min-w-[175px] w-[175px] sm:min-w-[210px] sm:w-[210px] md:min-w-[230px] md:w-[230px] flex-shrink-0 snap-start bg-white rounded-xl overflow-hidden border border-[#f4d35e]/40 shadow-md hover:shadow-xl hover:-translate-y-0.5 transition-all duration-300"
+              <div className="relative group">
+                {sectionProducts.length > 4 && (
+                  <>
+                    <button
+                      type="button"
+                      aria-label={`Produits ${dynSection.title} précédents`}
+                      onClick={() => dynamicSectionScrollRefs.current[dynSection.slug]?.scrollBy({ left: -320, behavior: 'smooth' })}
+                      className="hidden md:flex absolute left-0 top-1/2 z-20 h-10 w-10 -translate-x-3 -translate-y-1/2 items-center justify-center rounded-full bg-white text-gray-900 shadow-lg transition-all group-hover:translate-x-0 group-hover:opacity-100 opacity-0"
                     >
-                      <div className="relative aspect-square bg-gray-50 overflow-hidden">
-                        {outOfStock ? (
-                          <div className="absolute top-2 left-2 z-10 bg-red-600 text-white text-[11px] font-bold px-2 py-0.5 rounded-md shadow">
-                            Rupture
-                          </div>
-                        ) : hasDiscount ? (
-                          <div className="absolute top-2 left-2 z-10 bg-red-600 text-white text-[11px] font-bold px-2 py-0.5 rounded-md shadow">
-                            -{discountPercent}%
-                          </div>
-                        ) : null}
+                      <ChevronLeft className="w-5 h-5" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Produits ${dynSection.title} suivants`}
+                      onClick={() => dynamicSectionScrollRefs.current[dynSection.slug]?.scrollBy({ left: 320, behavior: 'smooth' })}
+                      className="hidden md:flex absolute right-0 top-1/2 z-20 h-10 w-10 translate-x-3 -translate-y-1/2 items-center justify-center rounded-full bg-white text-gray-900 shadow-lg transition-all group-hover:translate-x-0 group-hover:opacity-100 opacity-0"
+                    >
+                      <ChevronRight className="w-5 h-5" />
+                    </button>
+                  </>
+                )}
 
-                        <div className="absolute top-2 right-2 z-10 bg-gradient-to-r from-[#7f1119] to-[#b91c28] text-[#f4d35e] border border-[#f4d35e]/60 text-[11px] font-bold px-2 py-0.5 rounded-full shadow">
-                          🎄 Noël
-                        </div>
+                <div
+                  ref={(el) => {
+                    dynamicSectionScrollRefs.current[dynSection.slug] = el
+                  }}
+                  className="-mx-4 flex gap-4 overflow-x-auto px-4 pb-2 scrollbar-hide snap-x snap-mandatory scroll-smooth"
+                >
+                  {sectionProducts.map((product: any) => {
+                    const outOfStock = isProductOutOfStock(product)
+                    const bp = Number(product.base_price) || 0
+                    const pp = Number(product.promo_price) || 0
+                    const now = new Date()
+                    const startOk = !product.promo_start_date || now >= new Date(product.promo_start_date)
+                    const endOk = !product.promo_end_date || now <= new Date(product.promo_end_date)
+                    const hasDiscount = pp > 0 && pp < bp && startOk && endOk
+                    const discountPercent = hasDiscount ? Math.round((1 - pp / bp) * 100) : 0
+                    const finalPrice = hasDiscount ? product.promo_price : product.base_price
+                    const imageUrl = getImageUrl(product) || product.media?.[0]?.image_url || product.images?.[0]?.image_url
 
-                        {imageUrl ? (
-                          <img
-                            src={imageUrl}
-                            alt={product.name}
-                            loading="lazy"
-                            className="w-full h-full object-cover group-hover/card:scale-105 transition-transform duration-500"
-                          />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center text-gray-300">
-                            <Package className="h-12 w-12" />
-                          </div>
-                        )}
+                    return (
+                      <Link
+                        key={product.id}
+                        to={`/products/${product.slug || product.id}`}
+                        onClick={() => handleProductClick(product)}
+                        className="group/card min-w-[175px] w-[175px] sm:min-w-[210px] sm:w-[210px] md:min-w-[230px] md:w-[230px] flex-shrink-0 snap-start bg-white rounded-xl overflow-hidden border shadow-md hover:shadow-xl hover:-translate-y-0.5 transition-all duration-300"
+                        style={{ borderColor: `${accentHex}66` }}
+                      >
+                        <div className="relative aspect-square bg-gray-50 overflow-hidden">
+                          {outOfStock ? (
+                            <div className="absolute top-2 left-2 z-10 bg-red-600 text-white text-[11px] font-bold px-2 py-0.5 rounded-md shadow">
+                              Rupture
+                            </div>
+                          ) : hasDiscount ? (
+                            <div className="absolute top-2 left-2 z-10 bg-red-600 text-white text-[11px] font-bold px-2 py-0.5 rounded-md shadow">
+                              -{discountPercent}%
+                            </div>
+                          ) : null}
 
-                        <div className="absolute bottom-2 right-2 flex gap-1.5 opacity-0 group-hover/card:opacity-100 transition-opacity">
-                          <button
-                            type="button"
-                            onClick={(e) => handleToggleFavorite(e, product)}
-                            aria-label="Ajouter aux favoris"
-                            className={`w-8 h-8 rounded-full shadow flex items-center justify-center transition-colors ${isFavorite(product.id) ? 'bg-red-500 text-white' : 'bg-white text-gray-700 hover:bg-red-500 hover:text-white'}`}
+                          <div
+                            className="absolute top-2 right-2 z-10 border text-[11px] font-bold px-2 py-0.5 rounded-full shadow max-w-[125px] truncate"
+                            style={{
+                              backgroundColor: bgHex,
+                              color: accentHex,
+                              borderColor: `${accentHex}99`,
+                            }}
                           >
-                            <Heart className={`w-4 h-4 ${isFavorite(product.id) ? 'fill-current' : ''}`} />
-                          </button>
-                          {!outOfStock && (
+                            {dynSection.emoji ? `${dynSection.emoji} ` : ''}
+                            {shortChipLabel}
+                          </div>
+
+                          {imageUrl ? (
+                            <img
+                              src={imageUrl}
+                              alt={product.name}
+                              loading="lazy"
+                              className="w-full h-full object-cover group-hover/card:scale-105 transition-transform duration-500"
+                            />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center text-gray-300">
+                              <Package className="h-12 w-12" />
+                            </div>
+                          )}
+
+                          <div className="absolute bottom-2 right-2 flex gap-1.5 opacity-0 group-hover/card:opacity-100 transition-opacity">
                             <button
                               type="button"
-                              onClick={(e) => handleAddToCart(e, product)}
-                              aria-label="Ajouter au panier"
-                              className="w-8 h-8 rounded-full bg-white text-gray-700 shadow flex items-center justify-center hover:bg-[#0f4c2b] hover:text-white transition-colors"
+                              onClick={(e) => handleToggleFavorite(e, product)}
+                              aria-label="Ajouter aux favoris"
+                              className={`w-8 h-8 rounded-full shadow flex items-center justify-center transition-colors ${isFavorite(product.id) ? 'bg-red-500 text-white' : 'bg-white text-gray-700 hover:bg-red-500 hover:text-white'}`}
                             >
-                              <ShoppingCart className="w-4 h-4" />
+                              <Heart className={`w-4 h-4 ${isFavorite(product.id) ? 'fill-current' : ''}`} />
                             </button>
-                          )}
+                            {!outOfStock && (
+                              <button
+                                type="button"
+                                onClick={(e) => handleAddToCart(e, product)}
+                                aria-label="Ajouter au panier"
+                                className="w-8 h-8 rounded-full bg-white text-gray-700 shadow flex items-center justify-center hover:bg-[#0f4c2b] hover:text-white transition-colors"
+                              >
+                                <ShoppingCart className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
                         </div>
-                      </div>
 
-                      <div className="p-3">
-                        <p className="text-[11px] text-gray-400 truncate mb-0.5">
-                          {product.store?.name || product.shop?.name || product.category?.name || 'BuyMore'}
-                        </p>
-                        <h3 className="font-semibold text-gray-900 text-sm line-clamp-2 min-h-[2.5rem] group-hover/card:text-[#7f1119] transition-colors">
-                          {product.name}
-                        </h3>
-                        <div className="mt-2 flex items-baseline gap-2 flex-wrap">
-                          <span className="font-bold text-sm text-[#0f4c2b]">
-                            {formatPrice(finalPrice)} <span className="text-xs font-normal">FCFA</span>
-                          </span>
-                          {hasDiscount && (
-                            <span className="text-xs text-gray-400 line-through">
-                              {formatPrice(product.base_price)}
+                        <div className="p-3">
+                          <p className="text-[11px] text-gray-400 truncate mb-0.5">
+                            {product.store?.name || product.shop?.name || product.category?.name || 'BuyMore'}
+                          </p>
+                          <h3 className="font-semibold text-gray-900 text-sm line-clamp-2 min-h-[2.5rem] transition-colors">
+                            {product.name}
+                          </h3>
+                          <div className="mt-2 flex items-baseline gap-2 flex-wrap">
+                            <span className="font-bold text-sm text-[#0f4c2b]">
+                              {formatPrice(finalPrice)} <span className="text-xs font-normal">FCFA</span>
                             </span>
-                          )}
+                            {hasDiscount && (
+                              <span className="text-xs text-gray-400 line-through">
+                                {formatPrice(product.base_price)}
+                              </span>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    </Link>
-                  )
-                })}
+                      </Link>
+                    )
+                  })}
+                </div>
               </div>
             </div>
-          </div>
-        </section>
-      )}
+          </section>
+        )
+      })}
 
       {/* Catégories Mobile - Utilise les vraies catégories parentes */}
       <section className="lg:hidden py-4 bg-white">
@@ -1837,6 +2044,112 @@ export function HomePage() {
           </div>
         </div>
       </section>
+
+      {/* Reprenez votre visite - remonté après les catégories si >= 2 produits consultés */}
+      {recentlyViewedProducts.length >= 2 && (
+        <section className="py-6 bg-white border-t border-gray-100" data-testid="home-resume-visit">
+          <div className="container mx-auto px-4">
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-full bg-[#0f4c2b]/10 flex items-center justify-center">
+                  <Clock className="w-5 h-5 text-[#0f4c2b]" />
+                </div>
+                <div>
+                  <h2 className="text-xl font-bold text-gray-900">Reprenez votre visite</h2>
+                  <p className="text-gray-500 text-sm">Vos articles consultés récemment</p>
+                </div>
+              </div>
+              <Link to="/products" className="text-[#0f4c2b] text-sm font-medium flex items-center gap-1 hover:gap-2 transition-all">
+                Continuer <ChevronRight className="w-4 h-4" />
+              </Link>
+            </div>
+            <div className="relative group">
+              <button
+                type="button"
+                aria-label="Défiler vers la gauche"
+                onClick={() => recentScrollRef?.scrollBy({ left: -300, behavior: 'smooth' })}
+                className="hidden md:flex absolute left-0 top-1/2 -translate-y-1/2 z-20 w-10 h-10 bg-white rounded-full items-center justify-center shadow-lg hover:bg-[#0f4c2b] hover:text-white transition-all opacity-0 group-hover:opacity-100 -translate-x-4 group-hover:translate-x-0"
+              >
+                <ChevronLeft className="w-6 h-6" />
+              </button>
+              <button
+                type="button"
+                aria-label="Défiler vers la droite"
+                onClick={() => recentScrollRef?.scrollBy({ left: 300, behavior: 'smooth' })}
+                className="hidden md:flex absolute right-0 top-1/2 -translate-y-1/2 z-20 w-10 h-10 bg-white rounded-full items-center justify-center shadow-lg hover:bg-[#0f4c2b] hover:text-white transition-all opacity-0 group-hover:opacity-100 translate-x-4 group-hover:translate-x-0"
+              >
+                <ChevronRight className="w-6 h-6" />
+              </button>
+              <div ref={setRecentScrollRef} className="flex gap-4 overflow-x-auto pb-2 scrollbar-hide snap-x snap-mandatory">
+                {recentlyViewedProducts.slice(0, 12).map((product: any, index: number) => (
+                  <div key={product.id} className="min-w-[160px] md:min-w-[220px] snap-start">
+                    <ProductCard product={product} index={index} />
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Sélectionné pour vous / Tendances BuyMore - avant Boutiques / Flash Deals */}
+      {(productsLoading || displayedPersonalizedItems.length > 0) && (
+        <section className="py-7 bg-gradient-to-r from-[#0f4c2b]/[0.04] via-white to-[#e8d20c]/[0.08] border-y border-gray-100" data-testid="home-personalized-rail">
+          <div className="container mx-auto px-4">
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-full bg-[#0f4c2b] flex items-center justify-center shadow-sm">
+                  <Sparkles className="w-5 h-5 text-[#e8d20c]" />
+                </div>
+                <div>
+                  <h2 className="text-xl font-bold text-gray-900">{personalizedSectionTitle}</h2>
+                  <p className="text-gray-500 text-sm">
+                    {personalizedFeed.mode === 'personalized'
+                      ? 'Une sélection adaptée à vos centres d’intérêt'
+                      : 'Les produits les plus appréciés sur BuyMore'}
+                  </p>
+                </div>
+              </div>
+              <Link to="/products" className="text-[#0f4c2b] text-sm font-semibold flex items-center gap-1 hover:gap-2 transition-all">
+                Voir tout <ChevronRight className="w-4 h-4" />
+              </Link>
+            </div>
+            <div className="relative group">
+              <button
+                type="button"
+                aria-label="Défiler les recommandations vers la gauche"
+                onClick={() => personalizedScrollRef?.scrollBy({ left: -320, behavior: 'smooth' })}
+                className="hidden md:flex absolute left-0 top-1/2 -translate-y-1/2 z-20 w-10 h-10 bg-white rounded-full items-center justify-center shadow-lg hover:bg-[#0f4c2b] hover:text-white transition-all opacity-0 group-hover:opacity-100 -translate-x-4 group-hover:translate-x-0"
+              >
+                <ChevronLeft className="w-6 h-6" />
+              </button>
+              <button
+                type="button"
+                aria-label="Défiler les recommandations vers la droite"
+                onClick={() => personalizedScrollRef?.scrollBy({ left: 320, behavior: 'smooth' })}
+                className="hidden md:flex absolute right-0 top-1/2 -translate-y-1/2 z-20 w-10 h-10 bg-white rounded-full items-center justify-center shadow-lg hover:bg-[#0f4c2b] hover:text-white transition-all opacity-0 group-hover:opacity-100 translate-x-4 group-hover:translate-x-0"
+              >
+                <ChevronRight className="w-6 h-6" />
+              </button>
+              <div ref={setPersonalizedScrollRef} className="flex gap-4 overflow-x-auto pb-3 scrollbar-hide snap-x snap-mandatory">
+                {productsLoading && displayedPersonalizedItems.length === 0 ? (
+                  <SectionSkeleton count={6} />
+                ) : (
+                  displayedPersonalizedItems.map((entry, index) => (
+                    <div key={entry.product.id} className="min-w-[165px] md:min-w-[230px] snap-start">
+                      <ProductCard
+                        product={entry.product}
+                        index={index}
+                        personalizationBadge={entry.badge || resolveFeedBadge(entry)}
+                      />
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Boutiques en vedette */}
       {/* Boutiques en vedette - Afficher seulement si des boutiques existent */}
@@ -2210,354 +2523,390 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* Section Hommes - Creative Design with Slider */}
-      <LazySection>
-      <section className="py-8 bg-gradient-to-br from-slate-50 to-gray-100">
-        <div className="container mx-auto px-4">
-          <div className="flex items-center justify-between mb-6">
-            <div>
-              <h2 className="text-2xl font-bold text-gray-900">
-                Mode Homme
-              </h2>
-              <p className="text-gray-600 text-sm mt-1">Style et élégance masculine</p>
-            </div>
-            <Link to="/products?category=mode-homme" className="text-slate-700 font-medium flex items-center gap-1 hover:gap-2 transition-all">
-              Voir tout <ChevronRight className="w-4 h-4" />
-            </Link>
-          </div>
-          <div className="relative group">
-            <button
-              onClick={() => menScrollRef?.scrollBy({ left: -300, behavior: 'smooth' })}
-              className="hidden md:flex absolute left-0 top-1/2 -translate-y-1/2 z-20 w-10 h-10 bg-white rounded-full items-center justify-center shadow-lg hover:bg-slate-700 hover:text-white transition-all opacity-0 group-hover:opacity-100 -translate-x-4 group-hover:translate-x-0"
-            >
-              <ChevronLeft className="w-6 h-6" />
-            </button>
-
-            <button
-              onClick={() => menScrollRef?.scrollBy({ left: 300, behavior: 'smooth' })}
-              className="hidden md:flex absolute right-0 top-1/2 -translate-y-1/2 z-20 w-10 h-10 bg-white rounded-full items-center justify-center shadow-lg hover:bg-slate-700 hover:text-white transition-all opacity-0 group-hover:opacity-100 translate-x-4 group-hover:translate-x-0"
-            >
-              <ChevronRight className="w-6 h-6" />
-            </button>
-
-            <div ref={setMenScrollRef} className="flex gap-4 overflow-x-auto pb-4 scrollbar-hide snap-x snap-mandatory">
-              {productsLoading ? (
-                <SectionSkeleton count={6} />
-              ) : getModeMenProducts().length > 0 ? (
-                getModeMenProducts().map((product: any, index: number) => (
-                  <div key={product.id} className="min-w-[160px] md:min-w-[240px] snap-start">
-                    <ProductCard product={product} index={index} />
+      {/* Rayons dynamiques réordonnés selon les centres d'intérêt du visiteur */}
+      {sectionOrder.map((sectionKey) => {
+        if (sectionKey === 'hommes') {
+          return (
+            <div key="hommes" data-home-section="hommes">
+              {/* Section Hommes - Creative Design with Slider */}
+              <LazySection>
+              <section className="py-8 bg-gradient-to-br from-slate-50 to-gray-100">
+                <div className="container mx-auto px-4">
+                  <div className="flex items-center justify-between mb-6">
+                    <div>
+                      <h2 className="text-2xl font-bold text-gray-900">
+                        Mode Homme
+                      </h2>
+                      <p className="text-gray-600 text-sm mt-1">Style et élégance masculine</p>
+                    </div>
+                    <Link to="/products?category=mode-homme" className="text-slate-700 font-medium flex items-center gap-1 hover:gap-2 transition-all">
+                      Voir tout <ChevronRight className="w-4 h-4" />
+                    </Link>
                   </div>
-                ))
-              ) : (
-                <div className="w-full text-center py-8 text-gray-500">
-                  <Package className="w-12 h-12 mx-auto mb-2 opacity-50" />
-                  <p>Aucun produit disponible pour le moment</p>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      </section>
-      </LazySection>
+                  <div className="relative group">
+                    <button
+                      onClick={() => menScrollRef?.scrollBy({ left: -300, behavior: 'smooth' })}
+                      className="hidden md:flex absolute left-0 top-1/2 -translate-y-1/2 z-20 w-10 h-10 bg-white rounded-full items-center justify-center shadow-lg hover:bg-slate-700 hover:text-white transition-all opacity-0 group-hover:opacity-100 -translate-x-4 group-hover:translate-x-0"
+                    >
+                      <ChevronLeft className="w-6 h-6" />
+                    </button>
 
-      {/* Section Femmes - New Creative Design */}
-      <LazySection>
-      <section className="py-12 bg-gradient-to-br from-pink-50 via-purple-50 to-pink-100 relative overflow-hidden">
-        {/* Decorative Elements */}
-        <div className="absolute top-0 right-0 w-64 h-64 bg-pink-200 rounded-full blur-3xl opacity-30"></div>
-        <div className="absolute bottom-0 left-0 w-96 h-96 bg-purple-200 rounded-full blur-3xl opacity-20"></div>
+                    <button
+                      onClick={() => menScrollRef?.scrollBy({ left: 300, behavior: 'smooth' })}
+                      className="hidden md:flex absolute right-0 top-1/2 -translate-y-1/2 z-20 w-10 h-10 bg-white rounded-full items-center justify-center shadow-lg hover:bg-slate-700 hover:text-white transition-all opacity-0 group-hover:opacity-100 translate-x-4 group-hover:translate-x-0"
+                    >
+                      <ChevronRight className="w-6 h-6" />
+                    </button>
 
-        <div className="container mx-auto px-4 relative z-10">
-          {/* Banner Image */}
-          <div className="relative h-64 md:h-80 rounded-2xl overflow-hidden mb-8 shadow-2xl">
-            <img
-              src="https://images.unsplash.com/photo-1531123897727-8f129e1688ce?w=1200&h=400&fit=crop"
-              alt="Mode Femme"
-              loading="lazy"
-              className="w-full h-full object-cover"
-            />
-            <div className="absolute inset-0 bg-gradient-to-r from-pink-900/70 to-purple-900/50 flex items-center justify-center">
-              <div className="text-center text-white">
-                <h2 className="text-4xl md:text-5xl font-bold mb-3">Mode Femme</h2>
-                <p className="text-xl md:text-2xl font-light">Élégance & Raffinement</p>
-              </div>
-            </div>
-          </div>
-
-          <div className="text-center mb-8">
-            <p className="text-gray-700 text-lg">Découvrez notre collection exclusive pour femmes</p>
-          </div>
-
-          <div className="relative group">
-            {/* Left Arrow */}
-            <button
-              onClick={() => womenScrollRef?.scrollBy({ left: -300, behavior: 'smooth' })}
-              className="hidden md:flex absolute left-0 top-1/2 -translate-y-1/2 z-20 w-12 h-12 bg-white/90 backdrop-blur-sm rounded-full items-center justify-center shadow-lg hover:bg-pink-500 hover:text-white transition-all opacity-0 group-hover:opacity-100 -translate-x-4 group-hover:translate-x-0"
-            >
-              <ChevronLeft className="w-6 h-6" />
-            </button>
-
-            {/* Right Arrow */}
-            <button
-              onClick={() => womenScrollRef?.scrollBy({ left: 300, behavior: 'smooth' })}
-              className="hidden md:flex absolute right-0 top-1/2 -translate-y-1/2 z-20 w-12 h-12 bg-white/90 backdrop-blur-sm rounded-full items-center justify-center shadow-lg hover:bg-pink-500 hover:text-white transition-all opacity-0 group-hover:opacity-100 translate-x-4 group-hover:translate-x-0"
-            >
-              <ChevronRight className="w-6 h-6" />
-            </button>
-
-            <div ref={setWomenScrollRef} className="flex gap-4 overflow-x-auto pb-4 scrollbar-hide snap-x snap-mandatory px-2">
-              {productsLoading ? (
-                <SectionSkeleton count={6} />
-              ) : modeWomenProducts.length > 0 ? (
-                modeWomenProducts.map((product: any, index: number) => (
-                  <div key={product.id} className="min-w-[140px] md:min-w-[200px] snap-start">
-                    <ProductCard product={product} index={index} />
-                  </div>
-                ))
-              ) : (
-                <div className="w-full text-center py-8 text-gray-500">
-                  <Package className="w-12 h-12 mx-auto mb-2 opacity-50" />
-                  <p>Aucun produit disponible pour le moment</p>
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="text-center mt-8">
-            <Link to="/products?category=mode-femme" className="inline-flex items-center gap-2 px-8 py-3 bg-gradient-to-r from-pink-500 to-purple-500 text-white rounded-full font-semibold hover:shadow-lg hover:scale-105 transition-all">
-              Découvrir la collection <ChevronRight className="w-5 h-5" />
-            </Link>
-          </div>
-        </div>
-      </section>
-      </LazySection>
-
-      {/* Section Électronique */}
-      <LazySection>
-      {(() => {
-        if (!productsLoading && electronicsProducts.length === 0) return null;
-
-        return (
-          <section className="py-10 bg-gradient-to-br from-blue-50 via-sky-50 to-slate-100 relative overflow-hidden">
-            <div className="absolute top-0 right-0 w-72 h-72 bg-blue-200 rounded-full blur-3xl opacity-30"></div>
-            <div className="absolute bottom-0 left-0 w-80 h-80 bg-cyan-200 rounded-full blur-3xl opacity-25"></div>
-
-            <div className="container mx-auto px-4 relative z-10">
-              <div className="relative h-56 md:h-72 rounded-2xl overflow-hidden mb-8 shadow-xl">
-                <img
-                  src="https://images.unsplash.com/photo-1518770660439-4636190af475?w=1200&h=400&fit=crop"
-                  alt="Électronique"
-                  loading="lazy"
-                  className="w-full h-full object-cover"
-                />
-                <div className="absolute inset-0 bg-gradient-to-r from-blue-900/80 to-slate-900/60 flex items-center justify-center">
-                  <div className="text-center text-white">
-                    <h2 className="text-4xl md:text-5xl font-bold mb-3">Électronique</h2>
-                    <p className="text-xl md:text-2xl font-light">Smartphones, audio, TV et accessoires</p>
+                    <div ref={setMenScrollRef} className="flex gap-4 overflow-x-auto pb-4 scrollbar-hide snap-x snap-mandatory">
+                      {productsLoading ? (
+                        <SectionSkeleton count={6} />
+                      ) : getModeMenProducts().length > 0 ? (
+                        getModeMenProducts().map((product: any, index: number) => (
+                          <div key={product.id} className="min-w-[160px] md:min-w-[240px] snap-start">
+                            <ProductCard product={product} index={index} />
+                          </div>
+                        ))
+                      ) : (
+                        <div className="w-full text-center py-8 text-gray-500">
+                          <Package className="w-12 h-12 mx-auto mb-2 opacity-50" />
+                          <p>Aucun produit disponible pour le moment</p>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
-              </div>
-
-              <div className="flex items-center justify-between mb-6">
-                <div>
-                  <h2 className="text-2xl font-bold text-gray-900">Univers Tech</h2>
-                  <p className="text-gray-600 text-sm mt-1">Les essentiels high-tech à découvrir maintenant</p>
-                </div>
-                <Link to="/products?category=electronique" className="text-blue-600 font-medium flex items-center gap-1 hover:gap-2 transition-all">
-                  Voir tout <ChevronRight className="w-4 h-4" />
-                </Link>
-              </div>
-
-              <div className="relative group">
-                <button
-                  onClick={() => electronicsScrollRef?.scrollBy({ left: -300, behavior: 'smooth' })}
-                  className="hidden md:flex absolute left-0 top-1/2 -translate-y-1/2 z-20 w-10 h-10 bg-white rounded-full items-center justify-center shadow-lg hover:bg-blue-600 hover:text-white transition-all opacity-0 group-hover:opacity-100 -translate-x-4 group-hover:translate-x-0"
-                >
-                  <ChevronLeft className="w-6 h-6" />
-                </button>
-
-                <button
-                  onClick={() => electronicsScrollRef?.scrollBy({ left: 300, behavior: 'smooth' })}
-                  className="hidden md:flex absolute right-0 top-1/2 -translate-y-1/2 z-20 w-10 h-10 bg-white rounded-full items-center justify-center shadow-lg hover:bg-blue-600 hover:text-white transition-all opacity-0 group-hover:opacity-100 translate-x-4 group-hover:translate-x-0"
-                >
-                  <ChevronRight className="w-6 h-6" />
-                </button>
-
-                <div ref={setElectronicsScrollRef} className="flex gap-4 overflow-x-auto pb-4 scrollbar-hide snap-x snap-mandatory">
-                  {productsLoading ? (
-                    <SectionSkeleton count={6} />
-                  ) : (
-                    electronicsProducts.map((product: any, index: number) => (
-                      <div key={product.id} className="min-w-[160px] md:min-w-[240px] snap-start">
-                        <ProductCard product={product} index={index} />
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
+              </section>
+              </LazySection>
             </div>
-          </section>
-        );
-      })()}
-      </LazySection>
+          )
+        }
 
+        if (sectionKey === 'femmes') {
+          return (
+            <div key="femmes" data-home-section="femmes">
+              {/* Section Femmes - New Creative Design */}
+              <LazySection>
+              <section className="py-12 bg-gradient-to-br from-pink-50 via-purple-50 to-pink-100 relative overflow-hidden">
+                {/* Decorative Elements */}
+                <div className="absolute top-0 right-0 w-64 h-64 bg-pink-200 rounded-full blur-3xl opacity-30"></div>
+                <div className="absolute bottom-0 left-0 w-96 h-96 bg-purple-200 rounded-full blur-3xl opacity-20"></div>
 
-      {/* Section Produits Alimentaires - Affichée seulement si des produits existent */}
-      <LazySection>
-      {(() => {
-        if (!productsLoading && foodProducts.length === 0) return null;
-        
+                <div className="container mx-auto px-4 relative z-10">
+                  {/* Banner Image */}
+                  <div className="relative h-64 md:h-80 rounded-2xl overflow-hidden mb-8 shadow-2xl">
+                    <img
+                      src="https://images.unsplash.com/photo-1531123897727-8f129e1688ce?w=1200&h=400&fit=crop"
+                      alt="Mode Femme"
+                      loading="lazy"
+                      className="w-full h-full object-cover"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-r from-pink-900/70 to-purple-900/50 flex items-center justify-center">
+                      <div className="text-center text-white">
+                        <h2 className="text-4xl md:text-5xl font-bold mb-3">Mode Femme</h2>
+                        <p className="text-xl md:text-2xl font-light">Élégance & Raffinement</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="text-center mb-8">
+                    <p className="text-gray-700 text-lg">Découvrez notre collection exclusive pour femmes</p>
+                  </div>
+
+                  <div className="relative group">
+                    {/* Left Arrow */}
+                    <button
+                      onClick={() => womenScrollRef?.scrollBy({ left: -300, behavior: 'smooth' })}
+                      className="hidden md:flex absolute left-0 top-1/2 -translate-y-1/2 z-20 w-12 h-12 bg-white/90 backdrop-blur-sm rounded-full items-center justify-center shadow-lg hover:bg-pink-500 hover:text-white transition-all opacity-0 group-hover:opacity-100 -translate-x-4 group-hover:translate-x-0"
+                    >
+                      <ChevronLeft className="w-6 h-6" />
+                    </button>
+
+                    {/* Right Arrow */}
+                    <button
+                      onClick={() => womenScrollRef?.scrollBy({ left: 300, behavior: 'smooth' })}
+                      className="hidden md:flex absolute right-0 top-1/2 -translate-y-1/2 z-20 w-12 h-12 bg-white/90 backdrop-blur-sm rounded-full items-center justify-center shadow-lg hover:bg-pink-500 hover:text-white transition-all opacity-0 group-hover:opacity-100 translate-x-4 group-hover:translate-x-0"
+                    >
+                      <ChevronRight className="w-6 h-6" />
+                    </button>
+
+                    <div ref={setWomenScrollRef} className="flex gap-4 overflow-x-auto pb-4 scrollbar-hide snap-x snap-mandatory px-2">
+                      {productsLoading ? (
+                        <SectionSkeleton count={6} />
+                      ) : modeWomenProducts.length > 0 ? (
+                        modeWomenProducts.map((product: any, index: number) => (
+                          <div key={product.id} className="min-w-[140px] md:min-w-[200px] snap-start">
+                            <ProductCard product={product} index={index} />
+                          </div>
+                        ))
+                      ) : (
+                        <div className="w-full text-center py-8 text-gray-500">
+                          <Package className="w-12 h-12 mx-auto mb-2 opacity-50" />
+                          <p>Aucun produit disponible pour le moment</p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="text-center mt-8">
+                    <Link to="/products?category=mode-femme" className="inline-flex items-center gap-2 px-8 py-3 bg-gradient-to-r from-pink-500 to-purple-500 text-white rounded-full font-semibold hover:shadow-lg hover:scale-105 transition-all">
+                      Découvrir la collection <ChevronRight className="w-5 h-5" />
+                    </Link>
+                  </div>
+                </div>
+              </section>
+              </LazySection>
+            </div>
+          )
+        }
+
+        if (sectionKey === 'electronique') {
+          return (
+            <div key="electronique" data-home-section="electronique">
+              {/* Section Électronique */}
+              <LazySection>
+              {(() => {
+                if (!productsLoading && electronicsProducts.length === 0) return null;
+
+                return (
+                  <section className="py-10 bg-gradient-to-br from-blue-50 via-sky-50 to-slate-100 relative overflow-hidden">
+                    <div className="absolute top-0 right-0 w-72 h-72 bg-blue-200 rounded-full blur-3xl opacity-30"></div>
+                    <div className="absolute bottom-0 left-0 w-80 h-80 bg-cyan-200 rounded-full blur-3xl opacity-25"></div>
+
+                    <div className="container mx-auto px-4 relative z-10">
+                      <div className="relative h-56 md:h-72 rounded-2xl overflow-hidden mb-8 shadow-xl">
+                        <img
+                          src="https://images.unsplash.com/photo-1518770660439-4636190af475?w=1200&h=400&fit=crop"
+                          alt="Électronique"
+                          loading="lazy"
+                          className="w-full h-full object-cover"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-r from-blue-900/80 to-slate-900/60 flex items-center justify-center">
+                          <div className="text-center text-white">
+                            <h2 className="text-4xl md:text-5xl font-bold mb-3">Électronique</h2>
+                            <p className="text-xl md:text-2xl font-light">Smartphones, audio, TV et accessoires</p>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between mb-6">
+                        <div>
+                          <h2 className="text-2xl font-bold text-gray-900">Univers Tech</h2>
+                          <p className="text-gray-600 text-sm mt-1">Les essentiels high-tech à découvrir maintenant</p>
+                        </div>
+                        <Link to="/products?category=electronique" className="text-blue-600 font-medium flex items-center gap-1 hover:gap-2 transition-all">
+                          Voir tout <ChevronRight className="w-4 h-4" />
+                        </Link>
+                      </div>
+
+                      <div className="relative group">
+                        <button
+                          onClick={() => electronicsScrollRef?.scrollBy({ left: -300, behavior: 'smooth' })}
+                          className="hidden md:flex absolute left-0 top-1/2 -translate-y-1/2 z-20 w-10 h-10 bg-white rounded-full items-center justify-center shadow-lg hover:bg-blue-600 hover:text-white transition-all opacity-0 group-hover:opacity-100 -translate-x-4 group-hover:translate-x-0"
+                        >
+                          <ChevronLeft className="w-6 h-6" />
+                        </button>
+
+                        <button
+                          onClick={() => electronicsScrollRef?.scrollBy({ left: 300, behavior: 'smooth' })}
+                          className="hidden md:flex absolute right-0 top-1/2 -translate-y-1/2 z-20 w-10 h-10 bg-white rounded-full items-center justify-center shadow-lg hover:bg-blue-600 hover:text-white transition-all opacity-0 group-hover:opacity-100 translate-x-4 group-hover:translate-x-0"
+                        >
+                          <ChevronRight className="w-6 h-6" />
+                        </button>
+
+                        <div ref={setElectronicsScrollRef} className="flex gap-4 overflow-x-auto pb-4 scrollbar-hide snap-x snap-mandatory">
+                          {productsLoading ? (
+                            <SectionSkeleton count={6} />
+                          ) : (
+                            electronicsProducts.map((product: any, index: number) => (
+                              <div key={product.id} className="min-w-[160px] md:min-w-[240px] snap-start">
+                                <ProductCard product={product} index={index} />
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+                );
+              })()}
+              </LazySection>
+            </div>
+          )
+        }
+
+        if (sectionKey === 'alimentation') {
+          return (
+            <div key="alimentation" data-home-section="alimentation">
+              {/* Section Produits Alimentaires - Affichée seulement si des produits existent */}
+              <LazySection>
+              {(() => {
+                if (!productsLoading && foodProducts.length === 0) return null;
+
+                return (
+                  <section className="py-8 bg-gradient-to-br from-green-50 to-emerald-50">
+                    <div className="container mx-auto px-4">
+                      <div className="flex items-center justify-between mb-6">
+                        <div>
+                          <h2 className="text-2xl font-bold text-gray-900">
+                            Produits Alimentaires
+                          </h2>
+                          <p className="text-gray-600 text-sm mt-1">Frais, savoureux et de qualité</p>
+                        </div>
+                        <Link to="/products?category=alimentation" className="text-green-600 font-medium flex items-center gap-1 hover:gap-2 transition-all">
+                          Voir tout <ChevronRight className="w-4 h-4" />
+                        </Link>
+                      </div>
+                      <div className="relative group">
+                        <button
+                          onClick={() => foodScrollRef?.scrollBy({ left: -300, behavior: 'smooth' })}
+                          className="hidden md:flex absolute left-0 top-1/2 -translate-y-1/2 z-20 w-10 h-10 bg-white rounded-full items-center justify-center shadow-lg hover:bg-green-600 hover:text-white transition-all opacity-0 group-hover:opacity-100 -translate-x-4 group-hover:translate-x-0"
+                        >
+                          <ChevronLeft className="w-6 h-6" />
+                        </button>
+
+                        <button
+                          onClick={() => foodScrollRef?.scrollBy({ left: 300, behavior: 'smooth' })}
+                          className="hidden md:flex absolute right-0 top-1/2 -translate-y-1/2 z-20 w-10 h-10 bg-white rounded-full items-center justify-center shadow-lg hover:bg-green-600 hover:text-white transition-all opacity-0 group-hover:opacity-100 translate-x-4 group-hover:translate-x-0"
+                        >
+                          <ChevronRight className="w-6 h-6" />
+                        </button>
+
+                        <div ref={setFoodScrollRef} className="flex gap-4 overflow-x-auto pb-4 scrollbar-hide snap-x snap-mandatory">
+                          {productsLoading ? (
+                            <SectionSkeleton count={6} />
+                          ) : (
+                            foodProducts.map((product: any, index: number) => (
+                              <div key={product.id} className="min-w-[160px] md:min-w-[240px] snap-start">
+                                <ProductCard product={product} index={index} />
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+                );
+              })()}
+              </LazySection>
+            </div>
+          )
+        }
+
+        if (sectionKey === 'beaute') {
+          return (
+            <div key="beaute" data-home-section="beaute">
+              {/* Section Beauté - Affichée seulement si des produits existent */}
+              <LazySection>
+              {(() => {
+                if (!productsLoading && beautyProducts.length === 0) return null;
+
+                return (
+                  <section className="py-8 bg-gradient-to-br from-purple-50 to-pink-50">
+                    <div className="container mx-auto px-4">
+                      <div className="flex items-center justify-between mb-6">
+                        <div>
+                          <h2 className="text-2xl font-bold text-gray-900">
+                            Beauté & Parfumerie
+                          </h2>
+                          <p className="text-gray-600 text-sm mt-1">Sublimez votre beauté naturelle</p>
+                        </div>
+                        <Link to="/products?category=beaute" className="text-purple-600 font-medium flex items-center gap-1 hover:gap-2 transition-all">
+                          Voir tout <ChevronRight className="w-4 h-4" />
+                        </Link>
+                      </div>
+                      <div className="relative group">
+                        <button
+                          onClick={() => beautyScrollRef?.scrollBy({ left: -300, behavior: 'smooth' })}
+                          className="hidden md:flex absolute left-0 top-1/2 -translate-y-1/2 z-20 w-10 h-10 bg-white rounded-full items-center justify-center shadow-lg hover:bg-purple-600 hover:text-white transition-all opacity-0 group-hover:opacity-100 -translate-x-4 group-hover:translate-x-0"
+                        >
+                          <ChevronLeft className="w-6 h-6" />
+                        </button>
+
+                        <button
+                          onClick={() => beautyScrollRef?.scrollBy({ left: 300, behavior: 'smooth' })}
+                          className="hidden md:flex absolute right-0 top-1/2 -translate-y-1/2 z-20 w-10 h-10 bg-white rounded-full items-center justify-center shadow-lg hover:bg-purple-600 hover:text-white transition-all opacity-0 group-hover:opacity-100 translate-x-4 group-hover:translate-x-0"
+                        >
+                          <ChevronRight className="w-6 h-6" />
+                        </button>
+
+                        <div ref={setBeautyScrollRef} className="flex gap-4 overflow-x-auto pb-4 scrollbar-hide snap-x snap-mandatory">
+                          {productsLoading ? (
+                            <SectionSkeleton count={6} />
+                          ) : (
+                            beautyProducts.map((product: any, index: number) => (
+                              <div key={product.id} className="min-w-[160px] md:min-w-[240px] snap-start">
+                                <ProductCard product={product} index={index} />
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+                );
+              })()}
+              </LazySection>
+            </div>
+          )
+        }
+
         return (
-          <section className="py-8 bg-gradient-to-br from-green-50 to-emerald-50">
-            <div className="container mx-auto px-4">
-              <div className="flex items-center justify-between mb-6">
-                <div>
-                  <h2 className="text-2xl font-bold text-gray-900">
-                    Produits Alimentaires
-                  </h2>
-                  <p className="text-gray-600 text-sm mt-1">Frais, savoureux et de qualité</p>
-                </div>
-                <Link to="/products?category=alimentation" className="text-green-600 font-medium flex items-center gap-1 hover:gap-2 transition-all">
-                  Voir tout <ChevronRight className="w-4 h-4" />
-                </Link>
-              </div>
-              <div className="relative group">
-                <button
-                  onClick={() => foodScrollRef?.scrollBy({ left: -300, behavior: 'smooth' })}
-                  className="hidden md:flex absolute left-0 top-1/2 -translate-y-1/2 z-20 w-10 h-10 bg-white rounded-full items-center justify-center shadow-lg hover:bg-green-600 hover:text-white transition-all opacity-0 group-hover:opacity-100 -translate-x-4 group-hover:translate-x-0"
-                >
-                  <ChevronLeft className="w-6 h-6" />
-                </button>
+          <div key="cuisine" data-home-section="cuisine">
+            {/* Section Cuisine - Affichée seulement si des produits existent */}
+            <LazySection>
+            {(() => {
+              if (!productsLoading && kitchenProducts.length === 0) return null;
 
-                <button
-                  onClick={() => foodScrollRef?.scrollBy({ left: 300, behavior: 'smooth' })}
-                  className="hidden md:flex absolute right-0 top-1/2 -translate-y-1/2 z-20 w-10 h-10 bg-white rounded-full items-center justify-center shadow-lg hover:bg-green-600 hover:text-white transition-all opacity-0 group-hover:opacity-100 translate-x-4 group-hover:translate-x-0"
-                >
-                  <ChevronRight className="w-6 h-6" />
-                </button>
-
-                <div ref={setFoodScrollRef} className="flex gap-4 overflow-x-auto pb-4 scrollbar-hide snap-x snap-mandatory">
-                  {productsLoading ? (
-                    <SectionSkeleton count={6} />
-                  ) : (
-                    foodProducts.map((product: any, index: number) => (
-                      <div key={product.id} className="min-w-[160px] md:min-w-[240px] snap-start">
-                        <ProductCard product={product} index={index} />
+              return (
+                <section className="py-8 bg-gradient-to-br from-orange-50 to-yellow-50">
+                  <div className="container mx-auto px-4">
+                    <div className="flex items-center justify-between mb-6">
+                      <div>
+                        <h2 className="text-2xl font-bold text-gray-900">
+                          Art Culinaire
+                        </h2>
+                        <p className="text-gray-600 text-sm mt-1">Équipez votre cuisine comme un chef</p>
                       </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            </div>
-          </section>
-        );
-      })()}
-      </LazySection>
+                      <Link to="/products?category=cuisine" className="text-orange-600 font-medium flex items-center gap-1 hover:gap-2 transition-all">
+                        Voir tout <ChevronRight className="w-4 h-4" />
+                      </Link>
+                    </div>
+                    <div className="relative group">
+                      <button
+                        onClick={() => kitchenScrollRef?.scrollBy({ left: -300, behavior: 'smooth' })}
+                        className="hidden md:flex absolute left-0 top-1/2 -translate-y-1/2 z-20 w-10 h-10 bg-white rounded-full items-center justify-center shadow-lg hover:bg-orange-500 hover:text-white transition-all opacity-0 group-hover:opacity-100 -translate-x-4 group-hover:translate-x-0"
+                      >
+                        <ChevronLeft className="w-6 h-6" />
+                      </button>
 
-      {/* Section Beauté - Affichée seulement si des produits existent */}
-      <LazySection>
-      {(() => {
-        if (!productsLoading && beautyProducts.length === 0) return null;
-        
-        return (
-          <section className="py-8 bg-gradient-to-br from-purple-50 to-pink-50">
-            <div className="container mx-auto px-4">
-              <div className="flex items-center justify-between mb-6">
-                <div>
-                  <h2 className="text-2xl font-bold text-gray-900">
-                    Beauté & Parfumerie
-                  </h2>
-                  <p className="text-gray-600 text-sm mt-1">Sublimez votre beauté naturelle</p>
-                </div>
-                <Link to="/products?category=beaute" className="text-purple-600 font-medium flex items-center gap-1 hover:gap-2 transition-all">
-                  Voir tout <ChevronRight className="w-4 h-4" />
-                </Link>
-              </div>
-              <div className="relative group">
-                <button
-                  onClick={() => beautyScrollRef?.scrollBy({ left: -300, behavior: 'smooth' })}
-                  className="hidden md:flex absolute left-0 top-1/2 -translate-y-1/2 z-20 w-10 h-10 bg-white rounded-full items-center justify-center shadow-lg hover:bg-purple-600 hover:text-white transition-all opacity-0 group-hover:opacity-100 -translate-x-4 group-hover:translate-x-0"
-                >
-                  <ChevronLeft className="w-6 h-6" />
-                </button>
+                      <button
+                        onClick={() => kitchenScrollRef?.scrollBy({ left: 300, behavior: 'smooth' })}
+                        className="hidden md:flex absolute right-0 top-1/2 -translate-y-1/2 z-20 w-10 h-10 bg-white rounded-full items-center justify-center shadow-lg hover:bg-orange-500 hover:text-white transition-all opacity-0 group-hover:opacity-100 translate-x-4 group-hover:translate-x-0"
+                      >
+                        <ChevronRight className="w-6 h-6" />
+                      </button>
 
-                <button
-                  onClick={() => beautyScrollRef?.scrollBy({ left: 300, behavior: 'smooth' })}
-                  className="hidden md:flex absolute right-0 top-1/2 -translate-y-1/2 z-20 w-10 h-10 bg-white rounded-full items-center justify-center shadow-lg hover:bg-purple-600 hover:text-white transition-all opacity-0 group-hover:opacity-100 translate-x-4 group-hover:translate-x-0"
-                >
-                  <ChevronRight className="w-6 h-6" />
-                </button>
-
-                <div ref={setBeautyScrollRef} className="flex gap-4 overflow-x-auto pb-4 scrollbar-hide snap-x snap-mandatory">
-                  {productsLoading ? (
-                    <SectionSkeleton count={6} />
-                  ) : (
-                    beautyProducts.map((product: any, index: number) => (
-                      <div key={product.id} className="min-w-[160px] md:min-w-[240px] snap-start">
-                        <ProductCard product={product} index={index} />
+                      <div ref={setKitchenScrollRef} className="flex gap-4 overflow-x-auto pb-4 scrollbar-hide snap-x snap-mandatory">
+                        {productsLoading ? (
+                          <SectionSkeleton count={6} />
+                        ) : (
+                          kitchenProducts.map((product: any, index: number) => (
+                            <div key={product.id} className="min-w-[160px] md:min-w-[240px] snap-start">
+                              <ProductCard product={product} index={index} />
+                            </div>
+                          ))
+                        )}
                       </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            </div>
-          </section>
-        );
-      })()}
-      </LazySection>
-
-      {/* Section Cuisine - Affichée seulement si des produits existent */}
-      <LazySection>
-      {(() => {
-        if (!productsLoading && kitchenProducts.length === 0) return null;
-        
-        return (
-          <section className="py-8 bg-gradient-to-br from-orange-50 to-yellow-50">
-            <div className="container mx-auto px-4">
-              <div className="flex items-center justify-between mb-6">
-                <div>
-                  <h2 className="text-2xl font-bold text-gray-900">
-                    Art Culinaire
-                  </h2>
-                  <p className="text-gray-600 text-sm mt-1">Équipez votre cuisine comme un chef</p>
-                </div>
-                <Link to="/products?category=cuisine" className="text-orange-600 font-medium flex items-center gap-1 hover:gap-2 transition-all">
-                  Voir tout <ChevronRight className="w-4 h-4" />
-                </Link>
-              </div>
-              <div className="relative group">
-                <button
-                  onClick={() => kitchenScrollRef?.scrollBy({ left: -300, behavior: 'smooth' })}
-                  className="hidden md:flex absolute left-0 top-1/2 -translate-y-1/2 z-20 w-10 h-10 bg-white rounded-full items-center justify-center shadow-lg hover:bg-orange-500 hover:text-white transition-all opacity-0 group-hover:opacity-100 -translate-x-4 group-hover:translate-x-0"
-                >
-                  <ChevronLeft className="w-6 h-6" />
-                </button>
-
-                <button
-                  onClick={() => kitchenScrollRef?.scrollBy({ left: 300, behavior: 'smooth' })}
-                  className="hidden md:flex absolute right-0 top-1/2 -translate-y-1/2 z-20 w-10 h-10 bg-white rounded-full items-center justify-center shadow-lg hover:bg-orange-500 hover:text-white transition-all opacity-0 group-hover:opacity-100 translate-x-4 group-hover:translate-x-0"
-                >
-                  <ChevronRight className="w-6 h-6" />
-                </button>
-
-                <div ref={setKitchenScrollRef} className="flex gap-4 overflow-x-auto pb-4 scrollbar-hide snap-x snap-mandatory">
-                  {productsLoading ? (
-                    <SectionSkeleton count={6} />
-                  ) : (
-                    kitchenProducts.map((product: any, index: number) => (
-                      <div key={product.id} className="min-w-[160px] md:min-w-[240px] snap-start">
-                        <ProductCard product={product} index={index} />
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            </div>
-          </section>
-        );
-      })()}
-      </LazySection>
+                    </div>
+                  </div>
+                </section>
+              );
+            })()}
+            </LazySection>
+          </div>
+        )
+      })}
 
       {/* Nouveautés */}
       <LazySection>
@@ -2594,27 +2943,6 @@ export function HomePage() {
         </div>
       </section>
       </LazySection>
-
-      {/* Vus récemment */}
-      {recentlyViewedProducts.length > 0 && (
-        <section className="py-8 bg-gray-50">
-          <div className="container mx-auto px-4">
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center"><Clock className="w-5 h-5 text-blue-600" /></div>
-                <div><h2 className="text-xl font-bold text-gray-900">Vus récemment</h2><p className="text-gray-500 text-sm">Les produits que vous avez consultés</p></div>
-              </div>
-            </div>
-            <div className="flex gap-4 overflow-x-auto pb-4 scrollbar-hide snap-x snap-mandatory">
-              {recentlyViewedProducts.map((product: any, index: number) => (
-                <div key={product.id} className="min-w-[160px] md:min-w-[240px] snap-start">
-                  <ProductCard product={product} index={index} />
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-      )}
 
       {/* Newsletter */}
       <section

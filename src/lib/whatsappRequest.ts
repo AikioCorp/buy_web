@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { ordersService } from '@/lib/api/ordersService'
 import { generateIdempotencyKey } from '@/lib/idempotency'
 import { formatPrice } from '@/lib/utils'
+import analytics from '@/lib/analytics/tracker'
 
 export interface RequestItem {
   product_id: number
@@ -148,6 +149,16 @@ export async function createWhatsAppRequest(
   const stockNote = stockReserved ? 'Stock réservé.' : 'Demande à confirmer, stock non réservé.'
   const contactLines = `${customerName ? `\nNom : ${customerName}` : ''}${normalizedPhone ? `\nMon numéro : ${normalizedPhone}` : ''}`
   const message = `Bonjour BuyMore, je souhaite confirmer ma demande #${reference}.\n${stockNote}\n\n${lines}\n\nSous-total : ${formatPrice(subtotal, 'XOF')}\nLivraison : ${formatPrice(delivery, 'XOF')}\nTotal : ${formatPrice(total, 'XOF')}${contactLines}\nLieu de livraison : [à préciser]`
+
+  analytics.whatsAppOrder?.(
+    normalizedItems.map((i) => i.product_id),
+    total,
+    {
+      reference,
+      itemsCount: normalizedItems.reduce((sum, item) => sum + item.quantity, 0),
+      authenticated,
+    },
+  )
 
   return {
     reference,

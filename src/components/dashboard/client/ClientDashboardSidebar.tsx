@@ -14,6 +14,7 @@ import {
   LogOut
 } from 'lucide-react'
 import { useAuthStore } from '../../../stores/authStore'
+import { getDisplayEmail, getDisplayPhone } from '../../../lib/userContact'
 
 type SidebarLinkProps = {
   to: string
@@ -110,11 +111,18 @@ const ClientDashboardSidebar: React.FC<ClientDashboardSidebarProps> = ({ isOpen,
                   className="w-full h-full object-cover"
                 />
               ) : (
-                (user?.email?.charAt(0).toUpperCase() || 'U')
+                (user?.first_name?.charAt(0).toUpperCase() ||
+                  user?.username?.charAt(0).toUpperCase() ||
+                  getDisplayEmail(user?.email)?.charAt(0).toUpperCase() ||
+                  'U')
               )}
             </div>
             <div>
-              <div className="font-medium truncate w-32 text-sm">{user?.first_name ? `${user.first_name} ${user.last_name || ''}` : user?.email?.split('@')[0]}</div>
+              <div className="font-medium truncate w-32 text-sm">
+                {user?.first_name
+                  ? `${user.first_name} ${user.last_name || ''}`.trim()
+                  : user?.username || getDisplayEmail(user?.email)?.split('@')[0] || getDisplayPhone(user?.phone, user?.email) || 'Client'}
+              </div>
               <div className="text-xs text-gray-500 capitalize">{role === 'client' ? 'Client' : role}</div>
             </div>
           </div>

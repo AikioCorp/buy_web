@@ -6,6 +6,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { Product, ProductVariant } from '../lib/api';
 import { isProductAvailableForClient, isProductOutOfStock } from '../lib/api/productsService';
+import analytics from '../lib/analytics/tracker';
 
 export interface CartItem {
   product: Product;
@@ -192,15 +193,48 @@ export const useCartStore = create<CartState>()(
             ],
           });
         }
+
+        const effectivePrice = getEffectivePrice(product, normalizedVariantId);
+        const categoryId = (product as any).category_id ?? (product as any).category?.id;
+        const storeId = (product as any).store_id ?? (product as any).shop_id ?? (product as any).shop?.id;
+        analytics.addToCart?.(product.id, product.name, quantity, effectivePrice, {
+          categoryId,
+          storeId,
+          variantId: normalizedVariantId,
+        });
       },
 
       removeItem: (productId: number, variantId?: number) => {
-        const targetKey = getCartItemKey(productId, variantId);
+        const normalizedVariantId = normalizeVariantId(variantId);
+        const targetKey = getCartItemKey(productId, normalizedVariantId);
+        const currentItems = normalizeCartItems(get().items);
+        const removedItem = currentItems.find(
+          (item) => getCartItemKey(item.product.id, item.variant_id) === targetKey,
+        );
         set({
-          items: normalizeCartItems(get().items).filter(
+          items: currentItems.filter(
             (item) => getCartItemKey(item.product.id, item.variant_id) !== targetKey,
           ),
         });
+        if (removedItem) {
+          const effectivePrice = getEffectivePrice(removedItem.product, removedItem.variant_id);
+          const categoryId = (removedItem.product as any).category_id ?? (removedItem.product as any).category?.id;
+          const storeId =
+            (removedItem.product as any).store_id ??
+            (removedItem.product as any).shop_id ??
+            (removedItem.product as any).shop?.id;
+          analytics.removeFromCart?.(
+            removedItem.product.id,
+            removedItem.product.name,
+            removedItem.quantity,
+            effectivePrice,
+            {
+              categoryId,
+              storeId,
+              variantId: removedItem.variant_id,
+            },
+          );
+        }
       },
 
       updateQuantity: (productId: number, quantity: number, variantId?: number) => {

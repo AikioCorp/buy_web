@@ -13,6 +13,17 @@ vi.mock('@/store/authStore', () => ({
   ),
 }))
 vi.mock('@/lib/analytics/tracker', () => ({ default: { whatsAppOrder: vi.fn() } }))
+vi.mock('@/lib/api/personalizationService', () => ({
+  personalizationService: {
+    getFeed: vi.fn().mockResolvedValue({
+      mode: 'cold_start',
+      title: 'Complétez votre commande',
+      section_order: [],
+      items: [],
+      fromFallback: false,
+    }),
+  },
+}))
 vi.mock('@/components/auth/PhoneLoginForm', () => ({ PhoneLoginForm: () => <div>Connexion téléphone</div> }))
 vi.mock('@/components/auth/PhoneRegisterForm', () => ({ PhoneRegisterForm: () => <div>Inscription téléphone</div> }))
 vi.mock('@/components/auth/SocialAuthButtons', () => ({ SocialAuthButtons: () => null }))

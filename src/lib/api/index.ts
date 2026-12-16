@@ -20,3 +20,4 @@ export * from './mobileMoneyService';
 export * from './messagesService';
 export * from './notificationsService';
 export * from './usersService';
+export * from './personalizationService';

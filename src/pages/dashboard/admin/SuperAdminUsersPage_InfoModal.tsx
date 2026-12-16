@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { X, Store, Mail, Phone, Calendar, Shield, ShieldCheck, User as UserIcon, Edit2, Save, Bell, MessageSquare, Key, Ban, CheckCircle, Trash2 } from 'lucide-react'
 import { UserData } from '../../../lib/api/usersService'
+import { getDisplayEmail, getDisplayPhone, isSyntheticPhoneEmail } from '../../../lib/userContact'
 
 interface UserInfoModalProps {
   isOpen: boolean
@@ -48,8 +49,8 @@ export const UserInfoModal: React.FC<UserInfoModalProps> = ({
       setFormData({
         first_name: user.first_name || '',
         last_name: user.last_name || '',
-        email: user.email || '',
-        phone: user.phone || '',
+        email: getDisplayEmail(user.email) || '',
+        phone: getDisplayPhone(user.phone, user.email) || '',
         username: user.username || ''
       })
     }
@@ -57,10 +58,17 @@ export const UserInfoModal: React.FC<UserInfoModalProps> = ({
 
   if (!isOpen || !user) return null
 
+  const displayEmail = getDisplayEmail(user.email)
+  const displayPhone = getDisplayPhone(user.phone, user.email)
+
   const handleSave = async () => {
     try {
       setSaving(true)
-      await onSave(user.id, formData)
+      const payload: Partial<UserData> = { ...formData }
+      if (!payload.email?.trim() && isSyntheticPhoneEmail(user.email)) {
+        delete payload.email
+      }
+      await onSave(user.id, payload)
       setIsEditing(false)
     } catch (error) {
       console.error('Error saving:', error)
@@ -263,7 +271,7 @@ export const UserInfoModal: React.FC<UserInfoModalProps> = ({
                       className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
                     />
                   ) : (
-                    <p className="text-sm text-gray-900 font-medium">{user.email || 'Non défini'}</p>
+                    <p className="text-sm text-gray-900 font-medium">{displayEmail || 'Non défini'}</p>
                   )}
                 </div>
               </div>
@@ -280,7 +288,7 @@ export const UserInfoModal: React.FC<UserInfoModalProps> = ({
                       className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
                     />
                   ) : (
-                    <p className="text-sm text-gray-900 font-medium">{user.phone || 'Non défini'}</p>
+                    <p className="text-sm text-gray-900 font-medium">{displayPhone || 'Non défini'}</p>
                   )}
                 </div>
               </div>
