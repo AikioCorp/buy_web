@@ -402,6 +402,16 @@ describe('Audit log & permissions hardening', () => {
     const onOpenAudit = vi.fn()
     const modalAllowed = render(
       <UserInfoModal
+        isOpen
+        userShop={null}
+        loadingShop={false}
+        onSave={vi.fn()}
+        onToggleActive={vi.fn()}
+        onToggleSeller={vi.fn()}
+        onToggleStaff={vi.fn()}
+        onSendNotification={vi.fn()}
+        onSendMessage={vi.fn()}
+        onDelete={vi.fn()}
         user={{
           id: '00000000-0000-4000-8000-000000000002',
           username: 'mariam_simulee',
@@ -414,15 +424,25 @@ describe('Audit log & permissions hardening', () => {
         canViewAudit
         onClose={vi.fn()}
         onResetPassword={vi.fn()}
-        onOpenAudit={onOpenAudit}
+        onViewAudit={onOpenAudit}
       />
     )
-    fireEvent.click(screen.getByRole('button', { name: /Journal d’activité/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Journal d.activité/i }))
     expect(onOpenAudit).toHaveBeenCalledTimes(1)
     modalAllowed.unmount()
 
     const modalDenied = render(
       <UserInfoModal
+        isOpen
+        userShop={null}
+        loadingShop={false}
+        onSave={vi.fn()}
+        onToggleActive={vi.fn()}
+        onToggleSeller={vi.fn()}
+        onToggleStaff={vi.fn()}
+        onSendNotification={vi.fn()}
+        onSendMessage={vi.fn()}
+        onDelete={vi.fn()}
         user={{
           id: '00000000-0000-4000-8000-000000000002',
           username: 'mariam_simulee',
@@ -435,10 +455,10 @@ describe('Audit log & permissions hardening', () => {
         canViewAudit={false}
         onClose={vi.fn()}
         onResetPassword={vi.fn()}
-        onOpenAudit={onOpenAudit}
+        onViewAudit={onOpenAudit}
       />
     )
-    expect(screen.queryByRole('button', { name: /Journal d’activité/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Journal d.activité/i })).toBeNull()
     modalDenied.unmount()
   })
 })
