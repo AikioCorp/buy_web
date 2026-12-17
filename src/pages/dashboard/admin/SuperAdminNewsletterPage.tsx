@@ -1,3 +1,4 @@
+import { usePermissions } from '../../../hooks/usePermissions'
 import React, { useState, useEffect, useCallback } from 'react'
 import {
   Mail,
@@ -40,10 +41,13 @@ export const buildNewsletterCsv = (subscribers: NewsletterSubscriber[]): string 
 }
 
 const SuperAdminNewsletterPage: React.FC = () => {
+  const { hasPermission } = usePermissions()
+  const canExport = hasPermission('newsletter_export')
+  const canManage = hasPermission('newsletter_manage')
   const { showToast } = useToast()
   const { confirm } = useConfirm()
   const [subscribers, setSubscribers] = useState<NewsletterSubscriber[]>([])
-  const [totalCount, setTotalCount] = useState(0)
+  const [totalCount, setTotalCount] = useState<number | null>(null)
   const [currentPage, setCurrentPage] = useState(1)
   const [hasMore, setHasMore] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
@@ -76,6 +80,9 @@ const SuperAdminNewsletterPage: React.FC = () => {
     } catch (err: any) {
       const message = err?.message || 'Impossible de charger les abonnés newsletter'
       setError(message)
+      setSubscribers([])
+      setTotalCount(null)
+      setHasMore(false)
     } finally {
       setLoading(false)
     }
@@ -85,9 +92,10 @@ const SuperAdminNewsletterPage: React.FC = () => {
     loadSubscribers(currentPage, debouncedSearch)
   }, [currentPage, debouncedSearch, loadSubscribers])
 
-  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE))
+  const totalPages = Math.max(1, Math.ceil((totalCount || 0) / PAGE_SIZE))
 
   const handleDelete = async (subscriber: NewsletterSubscriber) => {
+    if (!canManage) return
     const ok = await confirm({
       title: 'Supprimer cet abonné ?',
       message: `Voulez-vous retirer ${subscriber.email} de la liste newsletter ?`,
@@ -116,6 +124,7 @@ const SuperAdminNewsletterPage: React.FC = () => {
   }
 
   const handleExportCsv = async () => {
+    if (!canExport) return
     try {
       setExporting(true)
       const allSubscribers = await newsletterService.getAllSubscribers(
@@ -170,7 +179,7 @@ const SuperAdminNewsletterPage: React.FC = () => {
           </button>
           <button
             onClick={handleExportCsv}
-            disabled={exporting || totalCount === 0}
+            disabled={!canExport || exporting || loading || Boolean(error) || !totalCount}
             className="flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-emerald-600 to-green-600 text-white rounded-xl hover:from-emerald-700 hover:to-green-700 transition-colors shadow-lg shadow-emerald-500/25 disabled:opacity-50"
           >
             {exporting ? (
@@ -192,7 +201,7 @@ const SuperAdminNewsletterPage: React.FC = () => {
           <div>
             <p className="text-sm text-gray-500">Total inscrits</p>
             <p className="text-2xl font-bold text-gray-900">
-              {new Intl.NumberFormat('fr-FR').format(totalCount)}
+              {loading ? '…' : totalCount === null ? '—' : new Intl.NumberFormat('fr-FR').format(totalCount)}
             </p>
           </div>
         </div>
@@ -231,6 +240,11 @@ const SuperAdminNewsletterPage: React.FC = () => {
         {loading && subscribers.length === 0 ? (
           <div className="flex items-center justify-center py-16">
             <Loader2 className="w-8 h-8 text-emerald-600 animate-spin" />
+          </div>
+        ) : error ? (
+          <div className="text-center py-16 text-gray-500">
+            <AlertCircle className="w-10 h-10 text-gray-300 mx-auto mb-3" />
+            <p className="font-medium">Liste des inscrits indisponible.</p>
           </div>
         ) : subscribers.length === 0 ? (
           <div className="text-center py-16 text-gray-500">
@@ -282,7 +296,7 @@ const SuperAdminNewsletterPage: React.FC = () => {
                         <td className="px-5 py-3.5 text-right">
                           <button
                             onClick={() => handleDelete(sub)}
-                            disabled={deletingId === sub.id}
+                            disabled={!canManage || deletingId === sub.id}
                             className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors disabled:opacity-50"
                             title="Supprimer cet abonné"
                             aria-label={`Supprimer ${sub.email}`}

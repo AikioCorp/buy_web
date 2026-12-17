@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Search, Package, Edit2, Trash2, X, Eye, EyeOff, Store, Tag, Plus, Save, TrendingUp, AlertTriangle, CheckCircle, PackageCheck, PackageMinus } from 'lucide-react'
 import { productsService, Product, ProductMedia, isProductOutOfStock, parseNonNegativeInt } from '../../../lib/api/productsService'
 import { categoriesService, Category } from '../../../lib/api/categoriesService'
@@ -33,14 +34,18 @@ const getProductImageUrl = (media?: ProductMedia[], images?: ProductMedia[]): st
 
 const SuperAdminProductsPage: React.FC = () => {
   const { showToast } = useToast()
+  const [searchParams] = useSearchParams()
+  const urlSearchParam = (searchParams.get('search') || '').trim()
   const {
     canViewProducts,
     canEditProducts,
     canDeleteProducts,
     canCreateProducts,
     canModerateProducts,
+    hasPermission,
     isSuperAdmin
   } = usePermissions()
+  const canEditHomepage = hasPermission('homepage_edit')
   // Cache store
   const { setCache, getCache, clearCache, isFresh } = useAdminCacheStore()
 
@@ -50,9 +55,17 @@ const SuperAdminProductsPage: React.FC = () => {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false) // silent refresh indicator
   const [error, setError] = useState<string | null>(null)
-  const [searchQuery, setSearchQuery] = useState('')
-  const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [searchQuery, setSearchQuery] = useState(() => urlSearchParam)
+  const [debouncedSearch, setDebouncedSearch] = useState(() => urlSearchParam)
   const [currentPage, setCurrentPage] = useState(1)
+
+  useEffect(() => {
+    if (urlSearchParam) {
+      setSearchQuery(urlSearchParam)
+      setDebouncedSearch(urlSearchParam)
+      setCurrentPage(1)
+    }
+  }, [urlSearchParam])
   const [totalCount, setTotalCount] = useState(0)
   const [hasMore, setHasMore] = useState(false)
   const [selectedCategory, setSelectedCategory] = useState<number | null>(null)
@@ -256,16 +269,19 @@ const SuperAdminProductsPage: React.FC = () => {
   }
 
   const handleEditProduct = (product: Product) => {
+    if (!canEditProducts()) return
     setEditingProduct(product)
     setIsEditModalOpen(true)
   }
 
   const handleDeleteClick = (product: Product) => {
+    if (!canDeleteProducts()) return
     setProductToDelete(product)
     setIsDeleteModalOpen(true)
   }
 
   const handleConfirmDelete = async () => {
+    if (!canDeleteProducts()) return
     if (!productToDelete) return
 
     try {
@@ -302,6 +318,7 @@ const SuperAdminProductsPage: React.FC = () => {
 
   // Disponibilité client (Disponible / Indisponible)
   const handleToggleActive = async (product: Product) => {
+    if (!canEditProducts() && !canModerateProducts()) return
     const nextActive = product.is_active === false
     try {
       setUpdatingProductId(product.id)
@@ -323,6 +340,7 @@ const SuperAdminProductsPage: React.FC = () => {
 
   // Gestion rapide du stock - Toggle "En stock" / "Rupture (0)"
   const handleToggleInStock = async (product: Product) => {
+    if (!canEditProducts()) return
     try {
       setUpdatingProductId(product.id)
       const currentlyOut = isProductOutOfStock(product)
@@ -352,6 +370,7 @@ const SuperAdminProductsPage: React.FC = () => {
 
   // Ajouter ou retirer un produit de la sélection Spécial Noël en 1 clic
   const handleToggleNoel = async (product: Product) => {
+    if (!canEditHomepage) return
     const existingFeaturedId = noelFeaturedMap[product.id]
     try {
       setTogglingNoelProductId(product.id)
@@ -389,6 +408,7 @@ const SuperAdminProductsPage: React.FC = () => {
 
   // Ouvrir le modal de gestion de stock
   const handleOpenStockModal = (product: Product) => {
+    if (!canEditProducts()) return
     setStockProduct(product)
     setStockValue(parseNonNegativeInt(product.stock, 0))
     setIsStockModalOpen(true)
@@ -396,6 +416,7 @@ const SuperAdminProductsPage: React.FC = () => {
 
   // Sauvegarder le stock
   const handleSaveStock = async () => {
+    if (!canEditProducts()) return
     if (!stockProduct) return
     try {
       setActionLoading(true)
@@ -446,6 +467,7 @@ const SuperAdminProductsPage: React.FC = () => {
   }
 
   const handleSaveNewProduct = async (data: ProductFormData) => {
+    if (!canCreateProducts()) return
     try {
       setActionLoading(true)
 
@@ -510,6 +532,7 @@ const SuperAdminProductsPage: React.FC = () => {
   }
 
   const handleSaveEditProduct = async (data: ProductFormData) => {
+    if (!canEditProducts()) return
     if (!editingProduct) return
 
     try {
@@ -918,20 +941,24 @@ const SuperAdminProductsPage: React.FC = () => {
                         >
                           <Eye size={18} className="text-gray-700" />
                         </button>
-                        <button
-                          onClick={() => handleEditProduct(product)}
-                          className="p-2 bg-white rounded-full hover:bg-green-50 transition-colors"
-                          title="Modifier"
-                        >
-                          <Edit2 size={18} className="text-green-600" />
-                        </button>
-                        <button
-                          onClick={() => handleDeleteClick(product)}
-                          className="p-2 bg-white rounded-full hover:bg-red-50 transition-colors"
-                          title="Supprimer"
-                        >
-                          <Trash2 size={18} className="text-red-600" />
-                        </button>
+                        {canEditProducts() && (
+                          <button
+                            onClick={() => handleEditProduct(product)}
+                            className="p-2 bg-white rounded-full hover:bg-green-50 transition-colors"
+                            title="Modifier"
+                          >
+                            <Edit2 size={18} className="text-green-600" />
+                          </button>
+                        )}
+                        {canDeleteProducts() && (
+                          <button
+                            onClick={() => handleDeleteClick(product)}
+                            className="p-2 bg-white rounded-full hover:bg-red-50 transition-colors"
+                            title="Supprimer"
+                          >
+                            <Trash2 size={18} className="text-red-600" />
+                          </button>
+                        )}
                       </div>
                     </div>
 
@@ -989,36 +1016,42 @@ const SuperAdminProductsPage: React.FC = () => {
                       })()}
 
                       {/* Availability & Stock Management Buttons */}
+                      {(canEditProducts() || canModerateProducts() || canEditHomepage) && (
                       <div className="space-y-1.5 pt-2 border-t border-gray-100">
                         <div className="flex gap-1.5">
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => handleToggleActive(product)}
-                            className={`flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-medium transition-colors disabled:opacity-50 ${isActive
-                              ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                              : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                          {(canEditProducts() || canModerateProducts()) && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleToggleActive(product)}
+                              className={`flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-medium transition-colors disabled:opacity-50 ${isActive
+                                ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                                : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                                }`}
+                              title={isActive ? 'Rendre indisponible pour les clients' : 'Rendre disponible pour les clients'}
+                            >
+                              {isActive ? <Eye size={14} /> : <EyeOff size={14} />}
+                              {isActive ? 'Disponible client' : 'Indisponible client'}
+                            </button>
+                          )}
+                          {canEditHomepage && (
+                            <button
+                              type="button"
+                              disabled={isNoelBusy}
+                              onClick={() => handleToggleNoel(product)}
+                              className={`flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all disabled:opacity-50 ${
+                                isNoelFeatured
+                                  ? 'bg-gradient-to-r from-[#7f1119] to-[#b91c28] text-[#f4d35e] border border-[#f4d35e]/70 shadow-sm hover:opacity-95'
+                                  : 'bg-red-50 text-[#7f1119] border border-red-200 hover:bg-red-100'
                               }`}
-                            title={isActive ? 'Rendre indisponible pour les clients' : 'Rendre disponible pour les clients'}
-                          >
-                            {isActive ? <Eye size={14} /> : <EyeOff size={14} />}
-                            {isActive ? 'Disponible client' : 'Indisponible client'}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isNoelBusy}
-                            onClick={() => handleToggleNoel(product)}
-                            className={`flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all disabled:opacity-50 ${
-                              isNoelFeatured
-                                ? 'bg-gradient-to-r from-[#7f1119] to-[#b91c28] text-[#f4d35e] border border-[#f4d35e]/70 shadow-sm hover:opacity-95'
-                                : 'bg-red-50 text-[#7f1119] border border-red-200 hover:bg-red-100'
-                            }`}
-                            title={isNoelFeatured ? 'Retirer du rayon Spécial Noël' : 'Ajouter au rayon Spécial Noël'}
-                          >
-                            <span>🎄</span>
-                            <span>{isNoelBusy ? '...' : 'Noël'}</span>
-                          </button>
+                              title={isNoelFeatured ? 'Retirer du rayon Spécial Noël' : 'Ajouter au rayon Spécial Noël'}
+                            >
+                              <span>🎄</span>
+                              <span>{isNoelBusy ? '...' : 'Noël'}</span>
+                            </button>
+                          )}
                         </div>
+                        {canEditProducts() && (
                         <div className="flex gap-2">
                           <button
                             type="button"
@@ -1053,7 +1086,9 @@ const SuperAdminProductsPage: React.FC = () => {
                             Stock ({stockLevel})
                           </button>
                         </div>
+                        )}
                       </div>
+                      )}
                     </div>
                   </div>
                 )
@@ -1245,9 +1280,11 @@ const SuperAdminProductsPage: React.FC = () => {
                 )}
               </div>
               <div className="px-6 py-4 border-t border-gray-200 bg-gray-50 flex items-center justify-between">
-                <button onClick={() => { setIsViewModalOpen(false); handleEditProduct(viewingProduct) }} className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 flex items-center gap-2">
-                  <Edit2 size={16} /> Modifier
-                </button>
+                {canEditProducts() ? (
+                  <button onClick={() => { setIsViewModalOpen(false); handleEditProduct(viewingProduct) }} className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 flex items-center gap-2">
+                    <Edit2 size={16} /> Modifier
+                  </button>
+                ) : <span />}
                 <button onClick={() => setIsViewModalOpen(false)} className="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300">
                   Fermer
                 </button>

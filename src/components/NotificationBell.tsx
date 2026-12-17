@@ -16,10 +16,14 @@ const NotificationBell: React.FC<NotificationBellProps> = ({ variant = 'light' }
   const dropdownRef = useRef<HTMLDivElement>(null)
   const navigate = useNavigate()
 
-  // Fetch unread count on mount and periodically
+  // Fetch unread count on mount and periodically (pause when tab is hidden)
   useEffect(() => {
     fetchUnreadCount()
-    const interval = setInterval(fetchUnreadCount, 30000) // Every 30 seconds
+    const interval = setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
+        fetchUnreadCount()
+      }
+    }, 60000)
     return () => clearInterval(interval)
   }, [])
 

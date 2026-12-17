@@ -7,6 +7,7 @@ import {
 } from 'lucide-react'
 
 import { apiClient } from '../../../lib/api'
+import { usePermissions } from '../../../hooks/usePermissions'
 
 interface Coupon {
   id: number
@@ -63,6 +64,8 @@ const toDatetimeLocal = (d: string | null) => {
 }
 
 export default function SuperAdminCouponsPage() {
+  const { hasPermission } = usePermissions()
+  const canManage = hasPermission('coupons_manage')
   const [activeTab, setActiveTab] = useState<'coupons' | 'permissions'>('coupons')
   const [coupons, setCoupons] = useState<Coupon[]>([])
   const [loading, setLoading] = useState(true)
@@ -133,7 +136,14 @@ export default function SuperAdminCouponsPage() {
 
   useEffect(() => { loadCoupons() }, [loadCoupons])
 
+  useEffect(() => {
+    if (!canManage) {
+      setShowFormModal(false)
+    }
+  }, [canManage])
+
   const handleGenerateCode = async () => {
+    if (!canManage) return
     try {
       const res = await apiClient.post<any>('/api/coupons/generate-code', {})
       if (res.data?.code) setForm(f => ({ ...f, code: res.data.code }))
@@ -153,12 +163,14 @@ export default function SuperAdminCouponsPage() {
   }
 
   const openCreateModal = () => {
+    if (!canManage) return
     resetForm()
     handleGenerateCode()
     setShowFormModal(true)
   }
 
   const openEditModal = (coupon: Coupon) => {
+    if (!canManage) return
     setEditingCoupon(coupon)
     setForm({
       code: coupon.code,
@@ -184,6 +196,7 @@ export default function SuperAdminCouponsPage() {
   }
 
   const handleSubmit = async () => {
+    if (!canManage) return
     if (form.discount_type !== 'free_shipping' && (!form.discount_value || form.discount_value <= 0)) {
       setFormError('La valeur de réduction est requise')
       return
@@ -231,6 +244,7 @@ export default function SuperAdminCouponsPage() {
   }
 
   const handleDelete = async (coupon: Coupon) => {
+    if (!canManage) return
     if (!confirm(`Supprimer le coupon ${coupon.code} ?`)) return
     try {
       const res = await apiClient.delete<any>(`/api/coupons/${coupon.id}`)
@@ -243,6 +257,7 @@ export default function SuperAdminCouponsPage() {
   }
 
   const handleToggleActive = async (coupon: Coupon) => {
+    if (!canManage) return
     try {
       const res = await apiClient.patch<any>(`/api/coupons/${coupon.id}`, { is_active: !coupon.is_active })
       if (res.error) throw new Error(res.error)
@@ -291,6 +306,7 @@ export default function SuperAdminCouponsPage() {
   }, [])
 
   const toggleStorePermission = async (storeId: number, currentValue: boolean) => {
+    if (!canManage) return
     setTogglingStoreId(storeId)
     try {
       const res = await apiClient.patch<any>(`/api/coupons/admin/store/${storeId}/permission`, { can_use_coupons: !currentValue })
@@ -329,7 +345,7 @@ export default function SuperAdminCouponsPage() {
           </h1>
           <p className="text-gray-500 text-sm mt-1">{totalCount} coupon(s) au total</p>
         </div>
-        {activeTab === 'coupons' && (
+        {activeTab === 'coupons' && canManage && (
           <button
             onClick={openCreateModal}
             className="flex items-center gap-2 px-4 py-2.5 bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition-colors font-medium"
@@ -402,7 +418,9 @@ export default function SuperAdminCouponsPage() {
         <div className="text-center py-20">
           <Gift className="mx-auto text-gray-300 mb-4" size={48} />
           <p className="text-gray-500">Aucun coupon trouvé</p>
-          <button onClick={openCreateModal} className="mt-4 text-purple-600 hover:underline text-sm">Créer votre premier coupon</button>
+          {canManage && (
+            <button onClick={openCreateModal} className="mt-4 text-purple-600 hover:underline text-sm">Créer votre premier coupon</button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -424,12 +442,14 @@ export default function SuperAdminCouponsPage() {
                     <p className="text-xs text-gray-500 truncate max-w-[180px]">{coupon.description || 'Pas de description'}</p>
                   </div>
                 </div>
-                <button
-                  onClick={() => handleToggleActive(coupon)}
-                  title={coupon.is_active ? 'Désactiver' : 'Activer'}
-                >
-                  {coupon.is_active ? <ToggleRight size={28} className="text-green-500" /> : <ToggleLeft size={28} className="text-gray-400" />}
-                </button>
+                {canManage && (
+                  <button
+                    onClick={() => handleToggleActive(coupon)}
+                    title={coupon.is_active ? 'Désactiver' : 'Activer'}
+                  >
+                    {coupon.is_active ? <ToggleRight size={28} className="text-green-500" /> : <ToggleLeft size={28} className="text-gray-400" />}
+                  </button>
+                )}
               </div>
 
               {/* Discount */}
@@ -507,12 +527,16 @@ export default function SuperAdminCouponsPage() {
                 <button onClick={() => handleViewUsages(coupon)} className="flex-1 flex items-center justify-center gap-1 px-3 py-2 bg-purple-50 text-purple-600 rounded-lg hover:bg-purple-100 text-xs font-medium">
                   <BarChart3 size={14} /> Suivi
                 </button>
-                <button onClick={() => openEditModal(coupon)} className="flex-1 flex items-center justify-center gap-1 px-3 py-2 bg-blue-50 text-blue-600 rounded-lg hover:bg-blue-100 text-xs font-medium">
-                  <Edit2 size={14} /> Modifier
-                </button>
-                <button onClick={() => handleDelete(coupon)} className="px-3 py-2 bg-red-50 text-red-600 rounded-lg hover:bg-red-100 text-xs font-medium">
-                  <Trash2 size={14} />
-                </button>
+                {canManage && (
+                  <>
+                    <button onClick={() => openEditModal(coupon)} className="flex-1 flex items-center justify-center gap-1 px-3 py-2 bg-blue-50 text-blue-600 rounded-lg hover:bg-blue-100 text-xs font-medium">
+                      <Edit2 size={14} /> Modifier
+                    </button>
+                    <button onClick={() => handleDelete(coupon)} className="px-3 py-2 bg-red-50 text-red-600 rounded-lg hover:bg-red-100 text-xs font-medium">
+                      <Trash2 size={14} />
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           ))}
@@ -557,20 +581,22 @@ export default function SuperAdminCouponsPage() {
                       <span className={`text-xs font-medium px-2 py-1 rounded-full ${store.can_use_coupons ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500'}`}>
                         {store.can_use_coupons ? 'Activé' : 'Désactivé'}
                       </span>
-                      <button
-                        onClick={() => toggleStorePermission(store.id, store.can_use_coupons)}
-                        disabled={togglingStoreId === store.id}
-                        className="relative"
-                        title={store.can_use_coupons ? 'Désactiver les coupons' : 'Activer les coupons'}
-                      >
-                        {togglingStoreId === store.id ? (
-                          <Loader2 size={24} className="animate-spin text-purple-500" />
-                        ) : store.can_use_coupons ? (
-                          <ToggleRight size={32} className="text-green-500 cursor-pointer" />
-                        ) : (
-                          <ToggleLeft size={32} className="text-gray-400 cursor-pointer" />
-                        )}
-                      </button>
+                      {canManage && (
+                        <button
+                          onClick={() => toggleStorePermission(store.id, store.can_use_coupons)}
+                          disabled={togglingStoreId === store.id}
+                          className="relative"
+                          title={store.can_use_coupons ? 'Désactiver les coupons' : 'Activer les coupons'}
+                        >
+                          {togglingStoreId === store.id ? (
+                            <Loader2 size={24} className="animate-spin text-purple-500" />
+                          ) : store.can_use_coupons ? (
+                            <ToggleRight size={32} className="text-green-500 cursor-pointer" />
+                          ) : (
+                            <ToggleLeft size={32} className="text-gray-400 cursor-pointer" />
+                          )}
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -581,7 +607,7 @@ export default function SuperAdminCouponsPage() {
       )}
 
       {/* Create/Edit Modal */}
-      {showFormModal && (
+      {canManage && showFormModal && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-2xl">
             <div className="px-6 py-4 border-b flex items-center justify-between bg-gradient-to-r from-purple-600 to-pink-600 rounded-t-2xl">

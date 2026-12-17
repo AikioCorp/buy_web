@@ -1,3 +1,4 @@
+import { usePermissions } from '../../../hooks/usePermissions'
 import React, { useState, useEffect } from 'react'
 import { 
   Bell, Send, Users, Store, ShieldCheck, Megaphone, 
@@ -87,6 +88,9 @@ const TEMPLATES: NotificationTemplate[] = [
 ]
 
 const AdminNotificationsPage: React.FC = () => {
+  const { hasPermission } = usePermissions()
+  const canSend = hasPermission('notifications_send')
+  const canManage = hasPermission('notifications_manage')
   const { showToast } = useToast()
   
   // State
@@ -138,12 +142,23 @@ const AdminNotificationsPage: React.FC = () => {
   }
 
   const loadUserStats = async () => {
+    if (!hasPermission('users_view')) return
     try {
-      const response = await usersService.getAllUsers(1, 1000)
+      const response = await usersService.getAllUsers({ page: 1, pageSize: 1 })
+      if (response.data?.counts) {
+        const c = response.data.counts
+        setStats({
+          totalUsers: c.total || 0,
+          clients: c.clients || 0,
+          sellers: c.vendors || 0,
+          admins: (c.admins || 0) + (c.super_admins || 0)
+        })
+        return
+      }
       if (response.data?.results) {
         const users = response.data.results
         setStats({
-          totalUsers: users.length,
+          totalUsers: response.data.count ?? users.length,
           clients: users.filter((u: any) => !u.is_seller && !u.is_staff && !u.is_superuser).length,
           sellers: users.filter((u: any) => u.is_seller).length,
           admins: users.filter((u: any) => u.is_staff || u.is_superuser).length
@@ -165,6 +180,7 @@ const AdminNotificationsPage: React.FC = () => {
   }
 
   const handleSendNotification = async () => {
+    if (!canSend) return
     if (!formData.title.trim() || !formData.content.trim()) {
       showToast('Veuillez remplir le titre et le contenu', 'error')
       return
@@ -197,6 +213,7 @@ const AdminNotificationsPage: React.FC = () => {
   }
 
   const handleDeleteNotification = async (id: number) => {
+    if (!canManage) return
     if (!window.confirm('Supprimer cette notification ?')) return
     try {
       await notificationsService.deleteNotificationAdmin(id)
@@ -248,6 +265,7 @@ const AdminNotificationsPage: React.FC = () => {
           </div>
           <div className="flex flex-wrap items-center gap-3 mt-6">
             <button
+              disabled={!canSend}
               onClick={() => setIsComposeOpen(true)}
               className="flex items-center gap-2 px-5 py-2.5 bg-white text-indigo-600 rounded-xl font-semibold hover:bg-white/90 transition-colors shadow-lg"
             >
@@ -293,6 +311,7 @@ const AdminNotificationsPage: React.FC = () => {
           {TEMPLATES.map((template) => (
             <button
               key={template.id}
+              disabled={!canSend}
               onClick={() => { handleSelectTemplate(template); setIsComposeOpen(true) }}
               className="group flex items-center gap-3 p-4 bg-gray-50 hover:bg-gradient-to-r hover:from-indigo-50 hover:to-purple-50 rounded-xl border border-gray-100 hover:border-indigo-200 transition-all text-left"
             >
@@ -388,6 +407,7 @@ const AdminNotificationsPage: React.FC = () => {
                       </p>
                     </div>
                     <button
+                      disabled={!canManage}
                       onClick={() => handleDeleteNotification(notif.id)}
                       className="p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors"
                     >
@@ -402,7 +422,7 @@ const AdminNotificationsPage: React.FC = () => {
       </div>
 
       {/* Compose Modal */}
-      {isComposeOpen && (
+      {canSend && isComposeOpen && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-hidden flex flex-col">
             <div className="p-6 border-b border-gray-100 bg-gradient-to-r from-indigo-500 to-purple-500 text-white">

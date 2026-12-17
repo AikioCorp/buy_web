@@ -1,3 +1,4 @@
+import { ADMIN_PERMISSION_GROUPS } from '../../../config/adminPermissionCatalog'
 import React, { useState, useEffect } from 'react'
 import { 
   Shield, Users, Search, Save, X, Check, AlertTriangle,
@@ -12,57 +13,12 @@ interface Permission {
   name: string
   description: string
   icon: React.ReactNode
-  category: 'users' | 'shops' | 'products' | 'orders' | 'moderation' | 'settings'
+  category: string
 }
 
-const allPermissions: Permission[] = [
-  { id: 'analytics_posthog_view', name: 'Voir les rapports PostHog', description: 'Accès au trafic et au parcours d’achat, réservé aux admins autorisés', icon: <Eye size={16} />, category: 'settings' },
-  // Users
-  { id: 'users_view', name: 'Voir les utilisateurs', description: 'Accès en lecture à la liste des utilisateurs', icon: <Eye size={16} />, category: 'users' },
-  { id: 'users_create', name: 'Créer des utilisateurs', description: 'Créer de nouveaux comptes utilisateurs', icon: <Users size={16} />, category: 'users' },
-  { id: 'users_edit', name: 'Modifier les utilisateurs', description: 'Modifier les informations des utilisateurs', icon: <Edit2 size={16} />, category: 'users' },
-  { id: 'users_delete', name: 'Supprimer les utilisateurs', description: 'Supprimer des comptes utilisateurs', icon: <AlertTriangle size={16} />, category: 'users' },
-  
-  // Shops
-  { id: 'shops_view', name: 'Voir les boutiques', description: 'Accès en lecture à la liste des boutiques', icon: <Eye size={16} />, category: 'shops' },
-  { id: 'shops_create', name: 'Créer des boutiques', description: 'Créer de nouvelles boutiques', icon: <Store size={16} />, category: 'shops' },
-  { id: 'shops_validate', name: 'Valider les boutiques', description: 'Approuver ou rejeter les nouvelles boutiques', icon: <Check size={16} />, category: 'shops' },
-  { id: 'shops_edit', name: 'Modifier les boutiques', description: 'Modifier les informations des boutiques', icon: <Edit2 size={16} />, category: 'shops' },
-  { id: 'shops_delete', name: 'Supprimer les boutiques', description: 'Supprimer des boutiques', icon: <AlertTriangle size={16} />, category: 'shops' },
-  
-  // Products
-  { id: 'products_view', name: 'Voir les produits', description: 'Accès en lecture à tous les produits', icon: <Eye size={16} />, category: 'products' },
-  { id: 'products_create', name: 'Créer des produits', description: 'Créer de nouveaux produits', icon: <Package size={16} />, category: 'products' },
-  { id: 'products_edit', name: 'Modifier les produits', description: 'Modifier les informations des produits', icon: <Edit2 size={16} />, category: 'products' },
-  { id: 'products_delete', name: 'Supprimer les produits', description: 'Supprimer des produits', icon: <AlertTriangle size={16} />, category: 'products' },
-  { id: 'products_moderate', name: 'Modérer les produits', description: 'Approuver ou masquer des produits', icon: <Shield size={16} />, category: 'products' },
-  
-  // Orders
-  { id: 'orders_view', name: 'Voir les commandes', description: 'Accès en lecture à toutes les commandes', icon: <Eye size={16} />, category: 'orders' },
-  { id: 'orders_create', name: 'Créer des commandes', description: 'Créer de nouvelles commandes', icon: <ShoppingBag size={16} />, category: 'orders' },
-  { id: 'orders_manage', name: 'Gérer les commandes', description: 'Modifier le statut des commandes', icon: <ShoppingBag size={16} />, category: 'orders' },
-  { id: 'orders_cancel', name: 'Annuler les commandes', description: 'Annuler des commandes', icon: <AlertTriangle size={16} />, category: 'orders' },
-  { id: 'orders_split_view', name: 'Voir commandes séparées', description: 'Voir les commandes séparées par boutique', icon: <Store size={16} />, category: 'orders' },
-  { id: 'delivery_manage', name: 'Gérer la livraison', description: 'Configurer les frais de livraison proportionnels et globaux', icon: <ShoppingBag size={16} />, category: 'orders' },
-  { id: 'delivery_free_threshold', name: 'Livraison gratuite', description: 'Configurer le seuil de livraison gratuite (>50k XOF)', icon: <Sparkles size={16} />, category: 'orders' },
-  
-  // Moderation
-  { id: 'moderation_view', name: 'Voir la modération', description: 'Accès à la page de modération', icon: <Eye size={16} />, category: 'moderation' },
-  { id: 'moderation_manage', name: 'Gérer la modération', description: 'Approuver ou rejeter les signalements', icon: <Shield size={16} />, category: 'moderation' },
-  
-  // Settings
-  { id: 'settings_view', name: 'Voir les paramètres', description: 'Accès aux paramètres système', icon: <Eye size={16} />, category: 'settings' },
-  { id: 'settings_edit', name: 'Modifier les paramètres', description: 'Modifier les paramètres système', icon: <Settings size={16} />, category: 'settings' },
-]
+const allPermissions: Permission[] = Object.entries(ADMIN_PERMISSION_GROUPS).flatMap(([category, permissions]) => permissions.map(permission => ({ id: permission.id, name: permission.label, description: permission.label, icon: <Eye size={16} />, category })))
 
-const categoryLabels: Record<string, { label: string; icon: React.ReactNode; color: string }> = {
-  users: { label: 'Utilisateurs', icon: <Users size={18} />, color: 'bg-blue-100 text-blue-700' },
-  shops: { label: 'Boutiques', icon: <Store size={18} />, color: 'bg-green-100 text-green-700' },
-  products: { label: 'Produits', icon: <Package size={18} />, color: 'bg-purple-100 text-purple-700' },
-  orders: { label: 'Commandes', icon: <ShoppingBag size={18} />, color: 'bg-orange-100 text-orange-700' },
-  moderation: { label: 'Modération', icon: <Shield size={18} />, color: 'bg-red-100 text-red-700' },
-  settings: { label: 'Paramètres', icon: <Settings size={18} />, color: 'bg-gray-100 text-gray-700' },
-}
+const categoryLabels: Record<string, { label: string; icon: React.ReactNode; color: string }> = Object.fromEntries(Object.keys(ADMIN_PERMISSION_GROUPS).map(category => [category, { label: category, icon: <Shield size={18} />, color: 'bg-indigo-100 text-indigo-700' }]))
 
 const SuperAdminPermissionsPage: React.FC = () => {
   const { showToast } = useToast()

@@ -13,6 +13,7 @@ import {
 } from '../lib/api/homepageService'
 import { IS_CHRISTMAS_THEME } from '../config/seasonalTheme'
 import { ChristmasSnow } from '../components/ChristmasSnow'
+import { NewsletterSubscribeForm } from '../components/NewsletterSubscribeForm'
 import { formatPrice } from '@/lib/utils'
 
 // Helper to get price as number
@@ -672,7 +673,7 @@ export function DealsPage() {
       {/* Banner */}
       <div className="container mx-auto px-4 py-8">
         <div
-          className="rounded-3xl p-8 md:p-12 text-white relative overflow-hidden"
+          className="rounded-3xl p-6 sm:p-8 md:p-12 text-white relative overflow-hidden"
           style={
             isDynamicSectionActive
               ? {
@@ -682,30 +683,21 @@ export function DealsPage() {
               : { background: 'linear-gradient(90deg, #0f4c2b, #1a5f3a)' }
           }
         >
-          <div className="absolute top-0 right-0 w-64 h-64 bg-[#e8d20c]/20 rounded-full blur-3xl"></div>
+          <div className="absolute top-0 right-0 w-64 h-64 bg-[#e8d20c]/20 rounded-full blur-3xl pointer-events-none" />
           <div className="relative z-10 max-w-2xl">
-            <h2 className="text-3xl md:text-4xl font-bold mb-4">
+            <h2 className="text-2xl sm:text-3xl md:text-4xl font-bold mb-3 sm:mb-4">
               Inscrivez-vous pour des offres exclusives
             </h2>
-            <p className="opacity-85 mb-6">
+            <p className="opacity-90 mb-6 text-sm sm:text-base">
               Recevez en avant-première nos meilleures promotions et codes promo
             </p>
-            <div className="flex flex-col sm:flex-row gap-3">
-              <input
-                type="email"
-                placeholder="Votre adresse email"
-                className="flex-1 px-4 py-3 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#e8d20c]"
-              />
-              <button
-                className="px-6 py-3 font-bold rounded-lg transition-opacity hover:opacity-90"
-                style={{
-                  backgroundColor: isDynamicSectionActive ? sectionAccentHex : '#e8d20c',
-                  color: isDynamicSectionActive ? sectionAccentText : '#0f4c2b',
-                }}
-              >
-                S'inscrire
-              </button>
-            </div>
+            <NewsletterSubscribeForm
+              source={isDynamicSectionActive && activeSection?.slug ? `deals_${activeSection.slug}` : 'deals'}
+              variant="deals"
+              accentBg={isDynamicSectionActive ? sectionAccentHex : '#e8d20c'}
+              accentText={isDynamicSectionActive ? sectionAccentText : '#0f4c2b'}
+              tone={isDynamicSectionActive && sectionBgText === '#111827' ? 'light' : 'dark'}
+            />
           </div>
         </div>
       </div>

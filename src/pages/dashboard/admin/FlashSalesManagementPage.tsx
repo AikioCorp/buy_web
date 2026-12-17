@@ -4,9 +4,12 @@ import { flashSalesService, FlashSale, FlashSaleProduct } from '../../../lib/api
 import { productsService, Product } from '../../../lib/api/productsService'
 import { shopsService, Shop } from '../../../lib/api/shopsService'
 import { useToast } from '../../../components/Toast'
+import { usePermissions } from '../../../hooks/usePermissions'
 
 export default function FlashSalesManagementPage() {
   const { showToast } = useToast()
+  const { hasPermission } = usePermissions()
+  const canManage = hasPermission('flashsales_manage')
   const [loading, setLoading] = useState(true)
   const [flashSales, setFlashSales] = useState<FlashSale[]>([])
   const [selectedSale, setSelectedSale] = useState<FlashSale | null>(null)
@@ -55,7 +58,13 @@ export default function FlashSalesManagementPage() {
 
   useEffect(() => {
     loadData()
-  }, [])
+  }, [canManage])
+
+  useEffect(() => {
+    if (!canManage) {
+      setEditModal(null)
+    }
+  }, [canManage])
 
   useEffect(() => {
     if (selectedSale) {
@@ -68,8 +77,12 @@ export default function FlashSalesManagementPage() {
     try {
       const [salesRes, productsRes, shopsRes] = await Promise.all([
         flashSalesService.getFlashSales(true),
-        productsService.getProducts({ page: 1, page_size: 1000, light: true }),
-        shopsService.getAllShopsAdmin({ page: 1 })
+        canManage
+          ? productsService.getProducts({ page: 1, page_size: 1000, light: true })
+          : Promise.resolve({ data: null }),
+        canManage || hasPermission('shops_view')
+          ? shopsService.getAllShopsAdmin({ page: 1 })
+          : Promise.resolve({ data: null })
       ])
       
       if (salesRes.data) setFlashSales(salesRes.data)
@@ -98,6 +111,7 @@ export default function FlashSalesManagementPage() {
   }
 
   const handleCreateOrUpdate = async () => {
+    if (!canManage) return
     try {
       if (!formData.title || !formData.start_date || !formData.end_date) {
         showToast('Veuillez remplir tous les champs obligatoires', 'error')
@@ -134,6 +148,7 @@ export default function FlashSalesManagementPage() {
   }
 
   const handleDelete = async (id: number) => {
+    if (!canManage) return
     if (!confirm('Supprimer cette Flash Sale ?')) return
     
     try {
@@ -150,7 +165,7 @@ export default function FlashSalesManagementPage() {
   }
 
   const handleAddProduct = async (productId: number) => {
-    if (!selectedSale) return
+    if (!canManage || !selectedSale) return
 
     try {
       const res = await flashSalesService.addProductToFlashSale(selectedSale.id!, productId)
@@ -164,6 +179,7 @@ export default function FlashSalesManagementPage() {
   }
 
   const handleRemoveProduct = async (id: number) => {
+    if (!canManage) return
     try {
       await flashSalesService.removeProductFromFlashSale(id)
       setSaleProducts(prev => prev.filter(p => p.id !== id))
@@ -174,6 +190,7 @@ export default function FlashSalesManagementPage() {
   }
 
   const openCreateModal = () => {
+    if (!canManage) return
     setFormData({ title: '', description: '', start_date: '', end_date: '', is_active: true, bg_color: 'from-red-500 to-orange-500', product_source_type: 'manual', source_store_id: null, display_order: flashSales.length, show_countdown: true, custom_padding: null, custom_margin: null })
     setShopSearch('')
     setUseCustomColor(false)
@@ -182,6 +199,7 @@ export default function FlashSalesManagementPage() {
   }
 
   const openEditModal = (sale: FlashSale) => {
+    if (!canManage) return
     const bgColor = sale.bg_color || 'from-red-500 to-orange-500'
     const isCustom = bgColor.startsWith('custom:')
     setFormData({
@@ -250,13 +268,15 @@ export default function FlashSalesManagementPage() {
           <Zap className="w-8 h-8 text-orange-600" />
           Gestion Flash Sales
         </h1>
-        <button
-          onClick={openCreateModal}
-          className="px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 flex items-center gap-2"
-        >
-          <Plus className="w-5 h-5" />
-          Nouvelle Flash Sale
-        </button>
+        {canManage && (
+          <button
+            onClick={openCreateModal}
+            className="px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 flex items-center gap-2"
+          >
+            <Plus className="w-5 h-5" />
+            Nouvelle Flash Sale
+          </button>
+        )}
       </div>
 
       <div className="grid lg:grid-cols-3 gap-6">
@@ -308,21 +328,23 @@ export default function FlashSalesManagementPage() {
                   <span>{getTimeRemaining(sale.end_date)}</span>
                 </div>
 
-                <div className="flex gap-2 mt-3">
-                  <button
-                    onClick={(e) => { e.stopPropagation(); openEditModal(sale); }}
-                    className="flex-1 px-3 py-1.5 bg-blue-50 text-blue-600 rounded-lg hover:bg-blue-100 text-sm flex items-center justify-center gap-1"
-                  >
-                    <Edit2 className="w-4 h-4" />
-                    Modifier
-                  </button>
-                  <button
-                    onClick={(e) => { e.stopPropagation(); handleDelete(sale.id!); }}
-                    className="px-3 py-1.5 bg-red-50 text-red-600 rounded-lg hover:bg-red-100"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
+                {canManage && (
+                  <div className="flex gap-2 mt-3">
+                    <button
+                      onClick={(e) => { e.stopPropagation(); openEditModal(sale); }}
+                      className="flex-1 px-3 py-1.5 bg-blue-50 text-blue-600 rounded-lg hover:bg-blue-100 text-sm flex items-center justify-center gap-1"
+                    >
+                      <Edit2 className="w-4 h-4" />
+                      Modifier
+                    </button>
+                    <button
+                      onClick={(e) => { e.stopPropagation(); handleDelete(sale.id!); }}
+                      className="px-3 py-1.5 bg-red-50 text-red-600 rounded-lg hover:bg-red-100"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
               </div>
             ))
           )}
@@ -395,12 +417,14 @@ export default function FlashSalesManagementPage() {
                                 )}
                               </div>
                               
-                              <button 
-                                onClick={() => handleRemoveProduct(sp.id!)} 
-                                className="opacity-0 group-hover:opacity-100 p-2 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 transition-all"
-                              >
-                                <Trash2 size={18} />
-                              </button>
+                              {canManage && (
+                                <button
+                                  onClick={() => handleRemoveProduct(sp.id!)}
+                                  className="opacity-0 group-hover:opacity-100 p-2 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 transition-all"
+                                >
+                                  <Trash2 size={18} />
+                                </button>
+                              )}
                             </div>
                           )
                         })
@@ -410,6 +434,7 @@ export default function FlashSalesManagementPage() {
                 </div>
 
                 {/* Ajouter des produits */}
+                {canManage && (
                 <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
                   <div className="bg-gradient-to-r from-blue-50 to-indigo-50 px-5 py-4 border-b border-gray-200">
                     <h3 className="font-bold text-gray-900 flex items-center gap-2">
@@ -466,6 +491,7 @@ export default function FlashSalesManagementPage() {
                     </div>
                   </div>
                 </div>
+                )}
               </div>
             )}
           </div>
@@ -480,7 +506,7 @@ export default function FlashSalesManagementPage() {
       </div>
 
       {/* Modal Créer/Modifier */}
-      {editModal && (
+      {canManage && editModal && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-2xl w-full max-w-lg max-h-[90vh] flex flex-col">
             <div className="p-6 border-b border-gray-200 flex-shrink-0">

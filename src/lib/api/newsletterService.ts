@@ -16,7 +16,18 @@ export interface NewsletterSubscribeResponse {
   subscriber?: NewsletterSubscriber
 }
 
+export class NewsletterRequestError extends Error {
+  status: number
+
+  constructor(message: string, status: number = 0) {
+    super(message)
+    this.name = 'NewsletterRequestError'
+    this.status = status
+  }
+}
+
 export interface NewsletterListParams {
+  export?: boolean
   search?: string
   page?: number
   pageSize?: number
@@ -35,13 +46,14 @@ const MAX_EXPORT_PAGES = 200
 
 class NewsletterService {
   async subscribe(email: string, source: string = 'homepage'): Promise<NewsletterSubscribeResponse> {
+    const cleanSource = (source || 'homepage').trim().slice(0, 100) || 'homepage'
     const response = await apiClient.post<any>('/api/newsletter/subscribe', {
       email: email.trim().toLowerCase(),
-      source,
+      source: cleanSource,
     })
 
     if (response.error) {
-      throw new Error(response.error)
+      throw new NewsletterRequestError(response.error, response.status)
     }
 
     const payload = response.data?.data ?? response.data ?? {}
@@ -62,6 +74,7 @@ class NewsletterService {
     const searchParams = new URLSearchParams()
     searchParams.set('page', String(page))
     searchParams.set('page_size', String(pageSize))
+    if (normalized.export) searchParams.set('export', 'true')
     if (normalized.search && normalized.search.trim()) {
       searchParams.set('search', normalized.search.trim())
     }
@@ -110,7 +123,7 @@ class NewsletterService {
     let page = 1
 
     while (page <= MAX_EXPORT_PAGES) {
-      const res = await this.getSubscribers({ search, page, pageSize })
+      const res = await this.getSubscribers({ search, page, pageSize, export: true })
       if (res.results.length === 0) break
 
       let addedThisPage = 0

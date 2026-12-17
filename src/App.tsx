@@ -1,5 +1,6 @@
+import { AdminPermissionOutlet } from './components/AdminPermissionOutlet'
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom'
-import { useEffect } from 'react'
+import { Suspense, lazy, useEffect } from 'react'
 import { ScrollToTop } from './components/ScrollToTop'
 import { BackToTop } from './components/BackToTop'
 import { ToastProvider } from './components/Toast'
@@ -43,74 +44,65 @@ import { PaymentSuccessPage } from './pages/PaymentSuccessPage'
 import { PaymentCancelPage } from './pages/PaymentCancelPage'
 import { PaymentIntouchPage } from './pages/PaymentIntouchPage'
 
-// Import du Layout Dashboard Vendeur
-import DashboardLayout from './components/dashboard/DashboardLayout'
+// Lazy-loading des layouts & pages dashboard (réduit fortement le bundle JS initial sur mobile)
+const DashboardLayout = lazy(() => import('./components/dashboard/DashboardLayout'))
+const VendorDashboardPage = lazy(() => import('./pages/dashboard/VendorDashboardPage'))
+const ProductsPage = lazy(() => import('./pages/dashboard/ProductsPage'))
+const SettingsPage = lazy(() => import('./pages/dashboard/SettingsPage'))
+const StorePage = lazy(() => import('./pages/dashboard/StorePage'))
+const AnalyticsPage = lazy(() => import('./pages/dashboard/AnalyticsPage'))
+const EarningsPage = lazy(() => import('./pages/dashboard/EarningsPage'))
+const ShippingPage = lazy(() => import('./pages/dashboard/ShippingPage'))
+const HelpPage = lazy(() => import('./pages/dashboard/HelpPage'))
+const VendorOrdersPage = lazy(() => import('./pages/dashboard/VendorOrdersPage'))
+const VendorCouponsPage = lazy(() => import('./pages/dashboard/VendorCouponsPage'))
 
-// Import des pages dashboard vendeur
-import {
-  VendorDashboardPage,
-  ProductsPage,
-  SettingsPage,
-  StorePage,
-  AnalyticsPage,
-  EarningsPage,
-  ShippingPage,
-  HelpPage
-} from './pages/dashboard'
-import VendorOrdersPage from './pages/dashboard/VendorOrdersPage'
-import VendorCouponsPage from './pages/dashboard/VendorCouponsPage'
+const ClientDashboardLayout = lazy(() => import('./components/dashboard/client/ClientDashboardLayout'))
+const ClientDashboardPage = lazy(() => import('./pages/dashboard/client/ClientDashboardPage'))
+const ClientOrdersPage = lazy(() => import('./pages/dashboard/client/OrdersPage'))
+const ClientProfilePage = lazy(() => import('./pages/dashboard/client/ProfilePage'))
+const FavoritesPage = lazy(() => import('./pages/dashboard/client/FavoritesPage'))
+const AddressesPage = lazy(() => import('./pages/dashboard/client/AddressesPage'))
+const PaymentsPage = lazy(() => import('./pages/dashboard/client/PaymentsPage'))
+const MessagesPage = lazy(() => import('./pages/dashboard/client/MessagesPage'))
+const NotificationsPage = lazy(() => import('./pages/dashboard/client/NotificationsPage'))
+const ClientSettingsPage = lazy(() => import('./pages/dashboard/client/SettingsPage'))
+const ClientCouponsPage = lazy(() => import('./pages/dashboard/client/CouponsPage'))
 
-// Import du Layout Dashboard Client
-import { ClientDashboardLayout } from './components/dashboard/client'
+const AdminDashboardLayout = lazy(() => import('./components/dashboard/admin/AdminDashboardLayout'))
+const SuperAdminDashboardLayout = lazy(() => import('./components/dashboard/superadmin/SuperAdminDashboardLayout'))
 
-// Import des pages dashboard client
-import {
-  ClientDashboardPage,
-  OrdersPage as ClientOrdersPage,
-  ProfilePage as ClientProfilePage,
-  FavoritesPage,
-  AddressesPage,
-  PaymentsPage,
-  MessagesPage,
-  NotificationsPage,
-  SettingsPage as ClientSettingsPage,
-  CouponsPage as ClientCouponsPage
-} from './pages/dashboard/client'
-
-// Import du Layout Dashboard Admin
-import { AdminDashboardLayout } from './components/dashboard/admin'
-
-// Import du Layout Dashboard SuperAdmin
-import { SuperAdminDashboardLayout } from './components/dashboard/superadmin'
-
-// Import des pages dashboard admin/superadmin (partagées via permissions)
-import {
-  AdminDashboardPage,
-  SuperAdminDashboardPage,
-  SuperAdminReportsPage,
-  AdminModerationPage,
-  HomepageManagementPage,
-  FlashSalesManagementPage
-} from './pages/dashboard/admin'
-import SuperAdminUsersPage from './pages/dashboard/admin/SuperAdminUsersPage'
-import SuperAdminShopsPage from './pages/dashboard/admin/SuperAdminShopsPage'
-import SuperAdminCategoriesPage from './pages/dashboard/admin/SuperAdminCategoriesPage'
-import SuperAdminProductsPage from './pages/dashboard/admin/SuperAdminProductsPage'
-import SuperAdminOrdersPage from './pages/dashboard/admin/SuperAdminOrdersPage'
-import SuperAdminRestaurantsPage from './pages/dashboard/admin/SuperAdminRestaurantsPage'
-import PermissionsManagementPage from './pages/dashboard/admin/PermissionsManagementPage'
-import SuperAdminAnalyticsPage from './pages/dashboard/admin/SuperAdminAnalyticsPage'
-import AdminProfilePage from './pages/dashboard/admin/AdminProfilePage'
-import AdminSmsPage from './pages/dashboard/admin/AdminSmsPage'
-import AdminReviewsPage from './pages/dashboard/admin/AdminReviewsPage'
-import AdminMessagesPage from './pages/dashboard/admin/AdminMessagesPage'
-import AdminNotificationsPage from './pages/dashboard/admin/AdminNotificationsPage'
-import SuperAdminShopRequestsPage from './pages/dashboard/admin/SuperAdminShopRequestsPage'
-import AdminRevenuePage from './pages/dashboard/admin/AdminRevenuePage'
-import SuperAdminCouponsPage from './pages/dashboard/admin/SuperAdminCouponsPage'
-import SuperAdminNewsletterPage from './pages/dashboard/admin/SuperAdminNewsletterPage'
+const AdminDashboardPage = lazy(() => import('./pages/dashboard/admin/AdminDashboardPage'))
+const SuperAdminDashboardPage = lazy(() => import('./pages/dashboard/admin/SuperAdminDashboardPage'))
+const SuperAdminReportsPage = lazy(() => import('./pages/dashboard/admin/SuperAdminReportsPage'))
+const AdminModerationPage = lazy(() => import('./pages/dashboard/admin/AdminModerationPage'))
+const HomepageManagementPage = lazy(() => import('./pages/dashboard/admin/HomepageManagementPage'))
+const FlashSalesManagementPage = lazy(() => import('./pages/dashboard/admin/FlashSalesManagementPage'))
+const SuperAdminUsersPage = lazy(() => import('./pages/dashboard/admin/SuperAdminUsersPage'))
+const SuperAdminShopsPage = lazy(() => import('./pages/dashboard/admin/SuperAdminShopsPage'))
+const SuperAdminCategoriesPage = lazy(() => import('./pages/dashboard/admin/SuperAdminCategoriesPage'))
+const SuperAdminProductsPage = lazy(() => import('./pages/dashboard/admin/SuperAdminProductsPage'))
+const SuperAdminOrdersPage = lazy(() => import('./pages/dashboard/admin/SuperAdminOrdersPage'))
+const SuperAdminRestaurantsPage = lazy(() => import('./pages/dashboard/admin/SuperAdminRestaurantsPage'))
+const PermissionsManagementPage = lazy(() => import('./pages/dashboard/admin/PermissionsManagementPage'))
+const SuperAdminAnalyticsPage = lazy(() => import('./pages/dashboard/admin/SuperAdminAnalyticsPage'))
+const AdminProfilePage = lazy(() => import('./pages/dashboard/admin/AdminProfilePage'))
+const AdminSmsPage = lazy(() => import('./pages/dashboard/admin/AdminSmsPage'))
+const AdminReviewsPage = lazy(() => import('./pages/dashboard/admin/AdminReviewsPage'))
+const AdminMessagesPage = lazy(() => import('./pages/dashboard/admin/AdminMessagesPage'))
+const AdminNotificationsPage = lazy(() => import('./pages/dashboard/admin/AdminNotificationsPage'))
+const SuperAdminShopRequestsPage = lazy(() => import('./pages/dashboard/admin/SuperAdminShopRequestsPage'))
+const AdminRevenuePage = lazy(() => import('./pages/dashboard/admin/AdminRevenuePage'))
+const SuperAdminCouponsPage = lazy(() => import('./pages/dashboard/admin/SuperAdminCouponsPage'))
+const SuperAdminNewsletterPage = lazy(() => import('./pages/dashboard/admin/SuperAdminNewsletterPage'))
 import NotFoundPage from './pages/NotFoundPage'
 import { useAuthStore } from './stores/authStore'
+
+const RouteLoadingFallback = () => (
+  <div className="flex items-center justify-center min-h-[50vh]">
+    <div className="h-8 w-8 animate-spin rounded-full border-2 border-indigo-600 border-t-transparent" aria-label="Chargement" />
+  </div>
+)
 
 function App() {
   const { loadUser } = useAuthStore()
@@ -127,6 +119,7 @@ function App() {
             <ScrollToTop />
             <BackToTop />
             <DashboardWelcomePopup />
+            <Suspense fallback={<RouteLoadingFallback />}>
             <Routes>
               {/* Routes d'authentification sans navbar */}
               <Route element={<AuthLayout />}>
@@ -209,6 +202,7 @@ function App() {
                   <AdminDashboardLayout />
                 </ProtectedRouteByRole>
               }>
+                <Route element={<AdminPermissionOutlet />}>
                 <Route index element={<AdminDashboardPage />} />
                 <Route path="users" element={<SuperAdminUsersPage />} />
                 <Route path="shops" element={<SuperAdminShopsPage />} />
@@ -231,6 +225,7 @@ function App() {
                 <Route path="revenue" element={<AdminRevenuePage />} />
                 <Route path="coupons" element={<SuperAdminCouponsPage />} />
                 <Route path="newsletter" element={<SuperAdminNewsletterPage />} />
+                </Route>
               </Route>
 
               {/* Routes du dashboard super admin */}
@@ -266,6 +261,7 @@ function App() {
               {/* 404 - Catch all unmatched routes */}
               <Route path="*" element={<NotFoundPage />} />
             </Routes>
+            </Suspense>
           </Router>
         </div>
       </ConfirmProvider>

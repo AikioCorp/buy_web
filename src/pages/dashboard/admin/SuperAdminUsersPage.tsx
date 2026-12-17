@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Users, UserPlus, Edit2, Trash2, Shield, ShieldCheck, Store, User as UserIcon, X, Save, Key, LayoutGrid, List, Bell, Send, Eye, EyeOff, Copy, RefreshCcw, Mail } from 'lucide-react'
 import { usersService, UserData, CreateUserData, UserCounts, UserRoleFilter } from '../../../lib/api/usersService'
 import { notificationsService } from '../../../lib/api/notificationsService'
@@ -18,6 +19,8 @@ import { getDisplayEmail, getDisplayPhone, isSyntheticPhoneEmail } from '../../.
 
 const SuperAdminUsersPage: React.FC = () => {
   const { showToast } = useToast()
+  const [searchParams] = useSearchParams()
+  const urlSearchParam = (searchParams.get('search') || '').trim()
   const { confirm, alert: showAlert } = useConfirm()
   const {
     canViewUsers,
@@ -27,6 +30,7 @@ const SuperAdminUsersPage: React.FC = () => {
     canResetPassword,
     canChangeUserStatus,
     canSendNotifications,
+    canManageMessages,
     isSuperAdmin
   } = usePermissions()
   const { setCache, getCache, clearCache, isFresh } = useAdminCacheStore()
@@ -43,9 +47,17 @@ const SuperAdminUsersPage: React.FC = () => {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [searchQuery, setSearchQuery] = useState('')
-  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('')
+  const [searchQuery, setSearchQuery] = useState(() => urlSearchParam)
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState(() => urlSearchParam)
   const [currentPage, setCurrentPage] = useState(1)
+
+  useEffect(() => {
+    if (urlSearchParam) {
+      setSearchQuery(urlSearchParam)
+      setDebouncedSearchQuery(urlSearchParam)
+      setCurrentPage(1)
+    }
+  }, [urlSearchParam])
   const [totalCount, setTotalCount] = useState(0)
   const [selectedFilter, setSelectedFilter] = useState<'all' | UserRoleFilter>('all')
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'suspended'>('all')
@@ -245,11 +257,16 @@ const SuperAdminUsersPage: React.FC = () => {
   }
 
   const handleSaveUser = async () => {
-    if (!editingUser) return
+    if (!editingUser || !canEditUsers()) return
 
     try {
       setActionLoading(true)
       const payload: Partial<UserData> = { ...formData }
+      if (!canChangeUserStatus()) delete payload.is_active
+      if (!isSuperAdmin) {
+        delete payload.is_staff
+        delete payload.is_superuser
+      }
       if (!payload.email?.trim() && isSyntheticPhoneEmail(editingUser.email)) {
         delete payload.email
       }
@@ -275,12 +292,13 @@ const SuperAdminUsersPage: React.FC = () => {
   }
 
   const handleDeleteClick = (user: UserData) => {
+    if (!canDeleteUsers()) return
     setUserToDelete(user)
     setIsDeleteModalOpen(true)
   }
 
   const handleConfirmDelete = async () => {
-    if (!userToDelete) return
+    if (!userToDelete || !canDeleteUsers()) return
 
     try {
       setActionLoading(true)
@@ -299,6 +317,7 @@ const SuperAdminUsersPage: React.FC = () => {
   }
 
   const handleToggleActive = async (user: UserData) => {
+    if (!canChangeUserStatus()) return
     try {
       const nextActive = !user.is_active
       const response = await usersService.updateUser(user.id, { is_active: nextActive })
@@ -313,6 +332,7 @@ const SuperAdminUsersPage: React.FC = () => {
   }
 
   const handleToggleSeller = async (user: UserData) => {
+    if (!canEditUsers()) return
     try {
       const nextSeller = !user.is_seller
       const response = await usersService.updateUser(user.id, { is_seller: nextSeller })
@@ -327,6 +347,7 @@ const SuperAdminUsersPage: React.FC = () => {
   }
 
   const handleToggleStaff = async (user: UserData) => {
+    if (!isSuperAdmin) return
     try {
       const nextStaff = !user.is_staff
       const response = await usersService.updateUser(user.id, { is_staff: nextStaff })
@@ -341,6 +362,7 @@ const SuperAdminUsersPage: React.FC = () => {
   }
 
   const handleOpenResetPassword = (user: UserData) => {
+    if (!canResetPassword()) return
     setUserToResetPassword(user)
     setNewPassword('')
     setShowPassword(false)
@@ -368,7 +390,7 @@ const SuperAdminUsersPage: React.FC = () => {
   }
 
   const handleResetPassword = async () => {
-    if (!userToResetPassword) return
+    if (!userToResetPassword || !canResetPassword()) return
 
     // Validation différente selon le mode
     if (sendByEmail) {
@@ -1163,6 +1185,7 @@ const SuperAdminUsersPage: React.FC = () => {
                   <label className="flex items-center p-3 bg-white rounded-lg border border-gray-200 cursor-pointer hover:border-indigo-300 transition-colors">
                     <input
                       type="checkbox"
+                      disabled={!canChangeUserStatus()}
                       checked={formData.is_active || false}
                       onChange={(e) => setFormData({ ...formData, is_active: e.target.checked })}
                       className="w-5 h-5 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
@@ -1187,6 +1210,7 @@ const SuperAdminUsersPage: React.FC = () => {
                   <label className="flex items-center p-3 bg-white rounded-lg border border-gray-200 cursor-pointer hover:border-indigo-300 transition-colors">
                     <input
                       type="checkbox"
+                      disabled={!isSuperAdmin}
                       checked={formData.is_staff || false}
                       onChange={(e) => setFormData({ ...formData, is_staff: e.target.checked })}
                       className="w-5 h-5 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
@@ -1199,6 +1223,7 @@ const SuperAdminUsersPage: React.FC = () => {
                   <label className="flex items-center p-3 bg-white rounded-lg border border-gray-200 cursor-pointer hover:border-indigo-300 transition-colors">
                     <input
                       type="checkbox"
+                      disabled={!isSuperAdmin}
                       checked={formData.is_superuser || false}
                       onChange={(e) => setFormData({ ...formData, is_superuser: e.target.checked })}
                       className="w-5 h-5 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
@@ -1717,8 +1742,20 @@ const SuperAdminUsersPage: React.FC = () => {
         user={userToView}
         userShop={userShop}
         loadingShop={loadingShop}
+        canEdit={canEditUsers()}
+        canDelete={canDeleteUsers()}
+        canResetPassword={canResetPassword()}
+        canChangeStatus={canChangeUserStatus()}
+        canSendNotifications={canSendNotifications()}
+        canSendMessages={canManageMessages()}
+        canToggleStaff={isSuperAdmin}
         onSave={async (userId, data) => {
+          if (!canEditUsers()) return
           const payload: Partial<UserData> = { ...data }
+          if (!isSuperAdmin) {
+            delete payload.is_staff
+            delete payload.is_superuser
+          }
           if (!payload.email?.trim() && isSyntheticPhoneEmail(userToView?.email)) {
             delete payload.email
           }

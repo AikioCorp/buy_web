@@ -77,6 +77,7 @@ const SuperAdminCategoriesPage: React.FC = () => {
   }
 
   const handleEditCategory = (category: Category) => {
+    if (!canEditCategories()) return
     setEditingCategory(category)
     setFormData({
       name: category.name,
@@ -91,6 +92,7 @@ const SuperAdminCategoriesPage: React.FC = () => {
   }
 
   const handleSaveCategory = async () => {
+    if (!canEditCategories()) return
     if (!editingCategory) return
     
     try {
@@ -116,12 +118,13 @@ const SuperAdminCategoriesPage: React.FC = () => {
   }
 
   const handleDeleteClick = (category: Category) => {
+    if (!canDeleteCategories()) return
     setCategoryToDelete(category)
     setIsDeleteModalOpen(true)
   }
 
   const handleConfirmDelete = async () => {
-    if (!categoryToDelete) return
+    if (!canDeleteCategories() || !categoryToDelete) return
     
     try {
       setActionLoading(true)
@@ -138,6 +141,7 @@ const SuperAdminCategoriesPage: React.FC = () => {
   }
 
   const handleCreateCategory = () => {
+    if (!canCreateCategories()) return
     setCreateFormData({
       name: '',
       slug: '',
@@ -150,6 +154,7 @@ const SuperAdminCategoriesPage: React.FC = () => {
   }
 
   const handleSaveNewCategory = async () => {
+    if (!canCreateCategories()) return
     if (!createFormData.name || !createFormData.slug) {
       showToast('Veuillez remplir tous les champs obligatoires (nom, slug)', 'error')
       return
@@ -442,20 +447,24 @@ const SuperAdminCategoriesPage: React.FC = () => {
                   </div>
                   
                   <div className="flex items-center gap-1">
-                    <button
-                      onClick={() => handleEditCategory(category)}
-                      className="p-2 hover:bg-blue-50 text-gray-500 hover:text-blue-600 rounded-lg transition-colors"
-                      title="Modifier"
-                    >
-                      <Edit2 size={16} />
-                    </button>
-                    <button
-                      onClick={() => handleDeleteClick(category)}
-                      className="p-2 hover:bg-red-50 text-gray-500 hover:text-red-600 rounded-lg transition-colors"
-                      title="Supprimer"
-                    >
-                      <Trash2 size={16} />
-                    </button>
+                    {canEditCategories() && (
+                      <button
+                        onClick={() => handleEditCategory(category)}
+                        className="p-2 hover:bg-blue-50 text-gray-500 hover:text-blue-600 rounded-lg transition-colors"
+                        title="Modifier"
+                      >
+                        <Edit2 size={16} />
+                      </button>
+                    )}
+                    {canDeleteCategories() && (
+                      <button
+                        onClick={() => handleDeleteClick(category)}
+                        className="p-2 hover:bg-red-50 text-gray-500 hover:text-red-600 rounded-lg transition-colors"
+                        title="Supprimer"
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>

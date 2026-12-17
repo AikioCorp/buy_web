@@ -77,20 +77,26 @@ export const ALL_PERMISSIONS = {
   // Paramètres
   SETTINGS_VIEW: 'settings_view',
   SETTINGS_EDIT: 'settings_edit',
+  SMS_VIEW: 'sms_view',
+  SMS_SEND: 'sms_send',
+  SMS_SETTINGS: 'sms_settings',
+  HOMEPAGE_VIEW: 'homepage_view',
+  HOMEPAGE_EDIT: 'homepage_edit',
+  FLASHSALES_VIEW: 'flashsales_view',
+  FLASHSALES_MANAGE: 'flashsales_manage',
+  COUPONS_VIEW: 'coupons_view',
+  COUPONS_MANAGE: 'coupons_manage',
+  NEWSLETTER_VIEW: 'newsletter_view',
+  NEWSLETTER_MANAGE: 'newsletter_manage',
+  NEWSLETTER_EXPORT: 'newsletter_export',
+  REVENUE_VIEW: 'revenue_view',
+  REVENUE_MANAGE: 'revenue_manage',
 } as const
 
 export type PermissionId = typeof ALL_PERMISSIONS[keyof typeof ALL_PERMISSIONS]
 
 // Permissions par défaut pour tous les admins (is_staff)
 // Ces pages sont toujours visibles sans configuration spécifique
-const DEFAULT_ADMIN_PERMISSIONS: string[] = [
-  'users_view', 'shops_view', 'products_view', 'orders_view',
-  'orders_manage', 'orders_cancel',
-  'categories_view', 'moderation_view', 'reviews_view',
-  'reports_view', 'analytics_view', 'statistics_view',
-  'notifications_view', 'messages_view', 'settings_view',
-]
-
 export function usePermissions() {
   const { user, role } = useAuthStore()
   
@@ -101,9 +107,7 @@ export function usePermissions() {
   // Récupérer les permissions de l'utilisateur
   // Admins obtiennent les permissions par défaut + celles de la DB
   const customPermissions: string[] = (user as any)?.permissions || []
-  const userPermissions: string[] = isAdmin 
-    ? [...new Set([...DEFAULT_ADMIN_PERMISSIONS, ...customPermissions])]
-    : customPermissions
+  const userPermissions: string[] = isAdmin ? [...new Set(customPermissions)] : []
   
   /**
    * Vérifie si l'utilisateur a une permission spécifique

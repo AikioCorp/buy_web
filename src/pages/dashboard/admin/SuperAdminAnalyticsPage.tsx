@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { usePermissions, ALL_PERMISSIONS } from '../../../hooks/usePermissions'
+import { useAuthStore } from '../../../stores/authStore'
 import PostHogReport from '../../../components/admin/PostHogReport'
 import {
   TrendingUp,
@@ -40,29 +41,42 @@ const formatPercent = (value: number | null | undefined) => {
 }
 
 const SuperAdminAnalyticsPage: React.FC = () => {
+  const { user } = useAuthStore()
+  const accountId = user?.id == null ? null : String(user.id)
   const { hasPermission } = usePermissions()
+  const canViewBusinessStats = hasPermission('analytics_view') || hasPermission('statistics_view')
   const canViewPostHog = hasPermission(ALL_PERMISSIONS.ANALYTICS_POSTHOG_VIEW)
   const [summary, setSummary] = useState<AdminAnalyticsSummary | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [period, setPeriod] = useState<AnalyticsPeriod>('month')
+  const statsRequestSeqRef = useRef(0)
 
   const loadStats = useCallback(async (selectedPeriod: AnalyticsPeriod) => {
+    const reqId = ++statsRequestSeqRef.current
+    if (!canViewBusinessStats) { setSummary(null); setError(null); setLoading(false); return }
     try {
       setLoading(true)
       setError(null)
       const data = await analyticsService.getAdminSummary(selectedPeriod)
-      setSummary(data)
+      if (reqId === statsRequestSeqRef.current) {
+        setSummary(data)
+      }
     } catch (err: any) {
-      console.error('Erreur chargement analytiques:', err)
-      setError(err?.message || 'Impossible de charger les analytiques')
+      if (reqId === statsRequestSeqRef.current) {
+        console.error('Erreur chargement analytiques:', err)
+        setError(err?.message || 'Impossible de charger les analytiques')
+      }
     } finally {
-      setLoading(false)
+      if (reqId === statsRequestSeqRef.current) {
+        setLoading(false)
+      }
     }
-  }, [])
+  }, [canViewBusinessStats, accountId])
 
   useEffect(() => {
     loadStats(period)
+    return () => { statsRequestSeqRef.current += 1 }
   }, [period, loadStats])
 
   const totals = summary?.totals
@@ -130,14 +144,16 @@ const SuperAdminAnalyticsPage: React.FC = () => {
               {p === 'week' ? 'Semaine' : p === 'month' ? 'Mois' : 'Année'}
             </button>
           ))}
-          <button
-            onClick={() => loadStats(period)}
-            disabled={loading}
-            className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-white border border-gray-200 text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-            Actualiser
-          </button>
+          {canViewBusinessStats && (
+            <button
+              onClick={() => loadStats(period)}
+              disabled={loading}
+              className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-white border border-gray-200 text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+            >
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+              Actualiser
+            </button>
+          )}
         </div>
       </div>
 
@@ -157,7 +173,7 @@ const SuperAdminAnalyticsPage: React.FC = () => {
         </div>
       )}
 
-      {loading && !summary ? (
+      {canViewBusinessStats && (loading && !summary ? (
         <div className="flex items-center justify-center min-h-[45vh]">
           <div className="text-center">
             <Loader2 className="w-10 h-10 text-indigo-600 animate-spin mx-auto mb-3" />
@@ -518,7 +534,7 @@ const SuperAdminAnalyticsPage: React.FC = () => {
             )}
           </div>
         </>
-      )}
+      ))}
     </div>
   )
 }

@@ -10,6 +10,7 @@ import {
 } from '@/lib/userContact'
 import { shopsService } from '@/lib/api/shopsService'
 import { apiClient } from '@/lib/api/apiClient'
+import { useAuthStore } from '@/stores/authStore'
 
 const showToastMock = vi.fn()
 const getAllShopsAdminMock = vi.fn()
@@ -66,6 +67,7 @@ describe('UserInfoModal contact display & edit', () => {
         user={mockUser}
         userShop={null}
         loadingShop={false}
+        canEdit
         onSave={vi.fn().mockResolvedValue(undefined)}
         onToggleActive={vi.fn()}
         onToggleSeller={vi.fn()}
@@ -225,6 +227,7 @@ describe('SuperAdminRestaurantsPage', () => {
   })
 
   test('envoie business_type=restaurant lors de la création d un nouveau restaurant', async () => {
+    useAuthStore.setState({ role: 'super_admin', user: { id: 'admin', permissions: [] } as any, isAuthenticated: true })
     createShopMock.mockResolvedValue({ status: 201, data: { id: 99, name: 'Saveurs du Fleuve', slug: 'saveurs-du-fleuve', is_active: false, business_type: 'restaurant' } })
 
     render(<SuperAdminRestaurantsPage />)

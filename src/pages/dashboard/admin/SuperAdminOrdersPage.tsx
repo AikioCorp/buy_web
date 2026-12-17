@@ -4,7 +4,7 @@ import {
   ArrowRightLeft, Store, AlertTriangle, Loader2, RefreshCw, Phone, MapPin,
   CreditCard, Edit, Plus, Minus, Trash2, Save, EyeOff
 } from 'lucide-react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ordersService, Order, OrderStatus, OrderStatusCounts } from '../../../lib/api/ordersService'
 import { shopsService } from '../../../lib/api/shopsService'
 import { useToast } from '../../../components/Toast'
@@ -101,6 +101,9 @@ const getImageUrl = (item: any): string | null => {
 const SuperAdminOrdersPage: React.FC = () => {
   const { showToast } = useToast()
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const urlSearchParam = (searchParams.get('search') || '').trim()
+  const urlOrderIdParam = searchParams.get('orderId')
   const {
     canViewOrders,
     canManageOrders,
@@ -113,8 +116,8 @@ const SuperAdminOrdersPage: React.FC = () => {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [searchQuery, setSearchQuery] = useState('')
-  const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [searchQuery, setSearchQuery] = useState(() => urlSearchParam)
+  const [debouncedSearch, setDebouncedSearch] = useState(() => urlSearchParam)
   const [currentPage, setCurrentPage] = useState(1)
   const [totalCount, setTotalCount] = useState(0)
   const [selectedStatus, setSelectedStatus] = useState<OrderStatus | ''>('')
@@ -183,6 +186,52 @@ const SuperAdminOrdersPage: React.FC = () => {
     loadShops()
   }, [])
 
+  // Synchroniser ?search= provenant de la recherche globale admin
+  useEffect(() => {
+    if (urlSearchParam) {
+      setSearchQuery(urlSearchParam)
+      setDebouncedSearch(urlSearchParam)
+      setCurrentPage(1)
+    }
+  }, [urlSearchParam])
+
+  // Ouvrir automatiquement le détail d'une commande ciblée via ?orderId=
+  useEffect(() => {
+    if (!urlOrderIdParam) return
+    const targetId = parseInt(urlOrderIdParam, 10)
+    if (Number.isNaN(targetId) || targetId <= 0) return
+
+    const existing = orders.find((o) => Number(o.id) === targetId)
+    if (existing) {
+      setUnavailableProductIds([])
+      setViewingOrder(existing)
+      setIsViewModalOpen(true)
+      return
+    }
+
+    if (loading) return
+
+    let cancelled = false
+    ordersService
+      .getOrderAdmin(targetId)
+      .then((res) => {
+        if (cancelled) return
+        const payload = (res.data as any)?.data ?? res.data
+        if (payload && payload.id) {
+          setUnavailableProductIds([])
+          setViewingOrder(payload as Order)
+          setIsViewModalOpen(true)
+        }
+      })
+      .catch(() => {
+        // Silencieux : l'erreur reste gérée par l'état de liste si la commande n'existe pas
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [urlOrderIdParam, orders, loading])
+
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearch(searchQuery)
@@ -239,6 +288,13 @@ const SuperAdminOrdersPage: React.FC = () => {
 
       if (reqId !== requestSeqRef.current) return
 
+      if ((response as any).error) {
+        if (!silent) {
+          setError((response as any).error || 'Erreur lors du chargement des commandes')
+        }
+        return
+      }
+
       if (response.data) {
         const responseData = response.data as any
         let actualData = responseData
@@ -290,6 +346,15 @@ const SuperAdminOrdersPage: React.FC = () => {
     loadOrders()
   }
 
+  const handleCloseViewModal = () => {
+    setIsViewModalOpen(false)
+    if (searchParams.has('orderId')) {
+      const nextParams = new URLSearchParams(searchParams)
+      nextParams.delete('orderId')
+      setSearchParams(nextParams, { replace: true })
+    }
+  }
+
   const handleViewOrder = (order: Order) => {
     setUnavailableProductIds([])
     setViewingOrder(order)
@@ -297,6 +362,7 @@ const SuperAdminOrdersPage: React.FC = () => {
   }
 
   const handleStatusClick = (order: Order) => {
+    if (!canManageOrders() && !canCancelOrders()) return
     setOrderToUpdate(order)
     setNewStatus(order.status)
     setStatusNote('')
@@ -305,6 +371,7 @@ const SuperAdminOrdersPage: React.FC = () => {
 
   // Quick 1-click status change (no modal)
   const handleQuickStatus = async (order: Order, status: OrderStatus) => {
+    if (status === 'cancelled' ? !canCancelOrders() : !canManageOrders()) return
     try {
       setActionLoading(true)
       await ordersService.updateOrderStatus(order.id, status)
@@ -323,6 +390,7 @@ const SuperAdminOrdersPage: React.FC = () => {
 
   const handleUpdateStatus = async () => {
     if (!orderToUpdate) return
+    if (newStatus === 'cancelled' ? !canCancelOrders() : !canManageOrders()) return
 
     try {
       setActionLoading(true)
@@ -357,6 +425,7 @@ const SuperAdminOrdersPage: React.FC = () => {
   const statusOrder: OrderStatus[] = ['pending', 'confirmed', 'processing', 'shipped', 'delivered']
 
   const handleTransferClick = async (order: Order) => {
+    if (!canManageOrders()) return
     setOrderToTransfer(order)
     setTransferShopId(null)
     setTransferReason('')
@@ -378,6 +447,7 @@ const SuperAdminOrdersPage: React.FC = () => {
   }
 
   const handleTransferOrder = async () => {
+    if (!canManageOrders()) return
     if (!orderToTransfer || !transferShopId || !transferReason.trim()) return
 
     try {
@@ -417,6 +487,7 @@ const SuperAdminOrdersPage: React.FC = () => {
   }
 
   const handleConfirmMarkUnavailable = async () => {
+    if (!canManageOrders()) return
     if (!viewingOrder || unavailableProductIds.length === 0) return
 
     try {
@@ -460,6 +531,7 @@ const SuperAdminOrdersPage: React.FC = () => {
 
   // === Edit Order Handlers ===
   const handleEditOrder = (order: Order) => {
+    if (!canManageOrders()) return
     setEditingOrder(order)
     const items = (order as any).order_items || (order as any).items || []
     setEditItems(items.map((item: any) => ({
@@ -538,6 +610,7 @@ const SuperAdminOrdersPage: React.FC = () => {
   }
 
   const handleSaveEditOrder = async () => {
+    if (!canManageOrders()) return
     if (!editingOrder || editItems.length === 0) {
       showToast('Ajoutez au moins un article', 'error')
       return
@@ -900,12 +973,16 @@ const SuperAdminOrdersPage: React.FC = () => {
                             <span className="font-semibold text-gray-900">
                               {(order as any).shipping_full_name || `Client #${order.customer}`}
                             </span>
-                            <button
-                              onClick={(e) => { e.stopPropagation(); handleStatusClick(order); }}
-                              className="hover:scale-105 transition-transform"
-                            >
-                              {getStatusBadge(order.status)}
-                            </button>
+                            {canManageOrders() || canCancelOrders() ? (
+                              <button
+                                onClick={(e) => { e.stopPropagation(); handleStatusClick(order); }}
+                                className="hover:scale-105 transition-transform"
+                              >
+                                {getStatusBadge(order.status)}
+                              </button>
+                            ) : (
+                              <span>{getStatusBadge(order.status)}</span>
+                            )}
                             {(order as any).order_source === 'whatsapp' && (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-green-100 text-green-700 rounded-full text-[10px] font-bold">📱 WhatsApp</span>
                             )}
@@ -950,14 +1027,16 @@ const SuperAdminOrdersPage: React.FC = () => {
                           >
                             <Eye size={18} />
                           </button>
-                          <button
-                            onClick={() => handleStatusClick(order)}
-                            className="p-2.5 text-green-600 hover:bg-green-100 rounded-xl transition-colors"
-                            title="Modifier le statut"
-                          >
-                            <Edit size={18} />
-                          </button>
-                          {(order.status === 'pending' || order.status === 'confirmed') && (
+                          {(canManageOrders() || canCancelOrders()) && (
+                            <button
+                              onClick={() => handleStatusClick(order)}
+                              className="p-2.5 text-green-600 hover:bg-green-100 rounded-xl transition-colors"
+                              title="Modifier le statut"
+                            >
+                              <Edit size={18} />
+                            </button>
+                          )}
+                          {canManageOrders() && (order.status === 'pending' || order.status === 'confirmed') && (
                             <button
                               onClick={() => handleEditOrder(order)}
                               className="p-2.5 text-blue-600 hover:bg-blue-100 rounded-xl transition-colors"
@@ -966,13 +1045,15 @@ const SuperAdminOrdersPage: React.FC = () => {
                               <Package size={18} />
                             </button>
                           )}
-                          <button
-                            onClick={() => handleTransferClick(order)}
-                            className="p-2.5 text-orange-600 hover:bg-orange-100 rounded-xl transition-colors"
-                            title="Transférer"
-                          >
-                            <ArrowRightLeft size={18} />
-                          </button>
+                          {canManageOrders() && (
+                            <button
+                              onClick={() => handleTransferClick(order)}
+                              className="p-2.5 text-orange-600 hover:bg-orange-100 rounded-xl transition-colors"
+                              title="Transférer"
+                            >
+                              <ArrowRightLeft size={18} />
+                            </button>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -1016,8 +1097,17 @@ const SuperAdminOrdersPage: React.FC = () => {
           <div className="bg-white rounded-lg shadow-xl w-full max-w-3xl max-h-[90vh] overflow-y-auto">
             <div className="p-6 border-b border-gray-200 flex items-center justify-between">
               <div>
-                <div className="flex items-center gap-3">
-                  <h2 className="text-xl font-bold text-gray-900">Commande #{viewingOrder.id}</h2>
+                <div className="flex items-center gap-3 flex-wrap">
+                  <h2 className="text-xl font-bold text-gray-900">
+                    {(viewingOrder as any).order_number
+                      ? `Commande ${(viewingOrder as any).order_number}`
+                      : `Commande #${viewingOrder.id}`}
+                  </h2>
+                  {(viewingOrder as any).order_number && (
+                    <span className="text-xs font-mono text-gray-500 bg-gray-100 px-2 py-0.5 rounded">
+                      #{viewingOrder.id}
+                    </span>
+                  )}
                   {(viewingOrder as any).order_source === 'whatsapp' && (
                     <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-green-500 text-white rounded-full text-sm font-bold shadow-sm">
                       📱 WhatsApp
@@ -1032,7 +1122,8 @@ const SuperAdminOrdersPage: React.FC = () => {
                 <p className="text-sm text-gray-500 mt-1">{formatDate(viewingOrder.created_at)}</p>
               </div>
               <button
-                onClick={() => setIsViewModalOpen(false)}
+                onClick={handleCloseViewModal}
+                aria-label="Fermer le détail de la commande"
                 className="text-gray-400 hover:text-gray-600"
               >
                 <X size={24} />
@@ -1261,17 +1352,19 @@ const SuperAdminOrdersPage: React.FC = () => {
 
             <div className="p-6 border-t border-gray-200 flex flex-wrap items-center justify-between gap-3">
               <div className="flex gap-2 flex-wrap">
-                <button
-                  onClick={() => {
-                    setIsViewModalOpen(false)
-                    handleStatusClick(viewingOrder)
-                  }}
-                  className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 flex items-center gap-2 text-sm"
-                >
-                  <Edit size={16} />
-                  Modifier le statut
-                </button>
-                {(viewingOrder.status === 'pending' || viewingOrder.status === 'confirmed') && (
+                {(canManageOrders() || canCancelOrders()) && (
+                  <button
+                    onClick={() => {
+                      setIsViewModalOpen(false)
+                      handleStatusClick(viewingOrder)
+                    }}
+                    className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 flex items-center gap-2 text-sm"
+                  >
+                    <Edit size={16} />
+                    Modifier le statut
+                  </button>
+                )}
+                {canManageOrders() && (viewingOrder.status === 'pending' || viewingOrder.status === 'confirmed') && (
                   <button
                     onClick={() => {
                       setIsViewModalOpen(false)
@@ -1283,16 +1376,18 @@ const SuperAdminOrdersPage: React.FC = () => {
                     Modifier les articles
                   </button>
                 )}
-                <button
-                  onClick={() => {
-                    setIsViewModalOpen(false)
-                    handleTransferClick(viewingOrder)
-                  }}
-                  className="px-4 py-2 bg-orange-600 text-white rounded-lg hover:bg-orange-700 flex items-center gap-2 text-sm"
-                >
-                  <ArrowRightLeft size={16} />
-                  Transférer
-                </button>
+                {canManageOrders() && (
+                  <button
+                    onClick={() => {
+                      setIsViewModalOpen(false)
+                      handleTransferClick(viewingOrder)
+                    }}
+                    className="px-4 py-2 bg-orange-600 text-white rounded-lg hover:bg-orange-700 flex items-center gap-2 text-sm"
+                  >
+                    <ArrowRightLeft size={16} />
+                    Transférer
+                  </button>
+                )}
               </div>
               <button
                 onClick={() => setIsViewModalOpen(false)}
@@ -1334,7 +1429,7 @@ const SuperAdminOrdersPage: React.FC = () => {
                   const isCurrentStatus = status === orderToUpdate.status
                   const isSelected = status === newStatus
                   const isPast = idx < currentIdx
-                  const isDisabled = isPast && !isCurrentStatus
+                  const isDisabled = !canManageOrders() || (isPast && !isCurrentStatus)
 
                   return (
                     <button
@@ -1389,7 +1484,7 @@ const SuperAdminOrdersPage: React.FC = () => {
                 })}
 
                 {/* Cancelled - separate */}
-                {(() => {
+                {canCancelOrders() && (() => {
                   const cfg = statusConfig.cancelled
                   const Icon = cfg.icon
                   const isSelected = newStatus === 'cancelled'

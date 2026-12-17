@@ -51,6 +51,7 @@ const SuperAdminShopRequestsPage: React.FC = () => {
   }
 
   const handleApprove = async (shop: Shop) => {
+    if (!canValidateShops()) return
     try {
       setActionLoading(true)
       await shopsService.approveShop(shop.id)
@@ -65,6 +66,7 @@ const SuperAdminShopRequestsPage: React.FC = () => {
   }
 
   const handleReject = async (shop: Shop) => {
+    if (!canValidateShops()) return
     const reason = prompt('Raison du rejet (optionnel pour SuperAdmin):')
     if (reason === null) return // User cancelled
     
@@ -196,22 +198,26 @@ const SuperAdminShopRequestsPage: React.FC = () => {
                 
                 {/* Actions */}
                 <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => handleApprove(shop)}
-                    disabled={actionLoading}
-                    className="flex-1 flex items-center justify-center gap-1.5 px-4 py-2.5 bg-emerald-600 text-white rounded-xl font-medium hover:bg-emerald-700 transition-colors disabled:opacity-50"
-                  >
-                    <CheckCircle size={16} />
-                    Approuver
-                  </button>
-                  <button
-                    onClick={() => handleReject(shop)}
-                    disabled={actionLoading}
-                    className="flex-1 flex items-center justify-center gap-1.5 px-4 py-2.5 bg-red-50 text-red-600 rounded-xl font-medium hover:bg-red-100 transition-colors disabled:opacity-50"
-                  >
-                    <XCircle size={16} />
-                    Rejeter
-                  </button>
+                  {canValidateShops() && (
+                    <>
+                      <button
+                        onClick={() => handleApprove(shop)}
+                        disabled={actionLoading}
+                        className="flex-1 flex items-center justify-center gap-1.5 px-4 py-2.5 bg-emerald-600 text-white rounded-xl font-medium hover:bg-emerald-700 transition-colors disabled:opacity-50"
+                      >
+                        <CheckCircle size={16} />
+                        Approuver
+                      </button>
+                      <button
+                        onClick={() => handleReject(shop)}
+                        disabled={actionLoading}
+                        className="flex-1 flex items-center justify-center gap-1.5 px-4 py-2.5 bg-red-50 text-red-600 rounded-xl font-medium hover:bg-red-100 transition-colors disabled:opacity-50"
+                      >
+                        <XCircle size={16} />
+                        Rejeter
+                      </button>
+                    </>
+                  )}
                   <button
                     onClick={() => { setSelectedShop(shop); setIsViewModalOpen(true) }}
                     className="p-2.5 bg-gray-100 text-gray-600 rounded-xl hover:bg-gray-200 transition-colors"
@@ -326,28 +332,30 @@ const SuperAdminShopRequestsPage: React.FC = () => {
               >
                 Fermer
               </button>
-              <div className="flex items-center gap-3">
-                <button
-                  onClick={() => handleReject(selectedShop)}
-                  disabled={actionLoading}
-                  className="flex items-center gap-2 px-6 py-2.5 bg-red-50 text-red-600 rounded-xl hover:bg-red-100 transition-colors font-medium disabled:opacity-50"
-                >
-                  <XCircle size={18} />
-                  Rejeter
-                </button>
-                <button
-                  onClick={() => handleApprove(selectedShop)}
-                  disabled={actionLoading}
-                  className="flex items-center gap-2 px-6 py-2.5 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 transition-colors font-medium disabled:opacity-50"
-                >
-                  {actionLoading ? (
-                    <Loader2 size={18} className="animate-spin" />
-                  ) : (
-                    <CheckCircle size={18} />
-                  )}
-                  Approuver la boutique
-                </button>
-              </div>
+              {canValidateShops() && (
+                <div className="flex items-center gap-3">
+                  <button
+                    onClick={() => handleReject(selectedShop)}
+                    disabled={actionLoading}
+                    className="flex items-center gap-2 px-6 py-2.5 bg-red-50 text-red-600 rounded-xl hover:bg-red-100 transition-colors font-medium disabled:opacity-50"
+                  >
+                    <XCircle size={18} />
+                    Rejeter
+                  </button>
+                  <button
+                    onClick={() => handleApprove(selectedShop)}
+                    disabled={actionLoading}
+                    className="flex items-center gap-2 px-6 py-2.5 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 transition-colors font-medium disabled:opacity-50"
+                  >
+                    {actionLoading ? (
+                      <Loader2 size={18} className="animate-spin" />
+                    ) : (
+                      <CheckCircle size={18} />
+                    )}
+                    Approuver la boutique
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </div>

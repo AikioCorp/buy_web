@@ -1,7 +1,8 @@
 import React, { useState, useRef } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
-import { PanelLeftClose, PanelLeftOpen, Bell, Search, ChevronDown, LogOut, Home, Grid, Store as StoreIcon, Heart } from 'lucide-react'
+import { PanelLeftClose, PanelLeftOpen, Bell, ChevronDown, LogOut, Home, Grid, Store as StoreIcon, Heart } from 'lucide-react'
 import { useAuthStore } from '../../../stores/authStore'
+import { AdminGlobalSearch } from '../../admin/AdminGlobalSearch'
 
 interface AdminDashboardHeaderProps {
   toggleSidebar: () => void
@@ -43,7 +44,7 @@ const AdminDashboardHeader: React.FC<AdminDashboardHeaderProps> = ({ toggleSideb
       </button>
 
       {/* Navigation Menu */}
-      <nav className="hidden lg:flex items-center gap-1 ml-6">
+      <nav className="hidden xl:flex items-center gap-1 ml-6">
         <Link to="/" className="flex items-center gap-2 px-3 py-2 text-sm text-gray-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors">
           <Home size={16} />
           <span>Accueil</span>
@@ -62,16 +63,7 @@ const AdminDashboardHeader: React.FC<AdminDashboardHeaderProps> = ({ toggleSideb
         </Link>
       </nav>
 
-      <div className="hidden md:flex ml-4 flex-1 relative max-w-xl">
-        <div className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none">
-          <Search size={18} className="text-gray-400" />
-        </div>
-        <input
-          type="text"
-          placeholder="Rechercher..."
-          className="pl-10 pr-4 py-2 w-full border border-gray-300 rounded-lg focus:ring-red-500 focus:border-red-500 bg-gray-50"
-        />
-      </div>
+      <AdminGlobalSearch basePath="/admin" accent="red" />
 
       <div className="flex items-center ml-auto gap-3">
         <button className="p-2 rounded-full text-gray-600 hover:bg-gray-100 relative">
@@ -94,18 +86,13 @@ const AdminDashboardHeader: React.FC<AdminDashboardHeaderProps> = ({ toggleSideb
 
           {isDropdownOpen && (
             <div className="absolute right-0 mt-2 w-48 bg-white border border-gray-200 rounded-md shadow-lg py-1 z-20">
-              <a
-                href="/admin/profile"
+              <Link
+                to="/admin/profile"
+                onClick={() => setIsDropdownOpen(false)}
                 className="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100"
               >
                 Votre profil
-              </a>
-              <a
-                href="/admin/settings"
-                className="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100"
-              >
-                Paramètres
-              </a>
+              </Link>
               <button
                 onClick={handleSignOut}
                 className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 flex items-center gap-2"

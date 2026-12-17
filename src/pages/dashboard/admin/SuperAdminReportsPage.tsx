@@ -1,3 +1,4 @@
+import { usePermissions } from '../../../hooks/usePermissions'
 import { useState, useEffect, useCallback } from 'react'
 import {
   FileText,
@@ -98,6 +99,8 @@ export const buildAnalyticsReportCsv = (summary: AdminAnalyticsSummary): string 
 }
 
 export default function SuperAdminReportsPage() {
+  const { hasPermission } = usePermissions()
+  const canExport = hasPermission('reports_export')
   const { showToast } = useToast()
   const [dateRange, setDateRange] = useState<AnalyticsPeriod>('month')
   const [reportType, setReportType] = useState<'all' | 'sales' | 'shops' | 'products' | 'orders'>('all')
@@ -131,6 +134,7 @@ export default function SuperAdminReportsPage() {
   const formatCurrency = (num: number) => `${formatNumber(num)} FCFA`
 
   const handleExportCsv = () => {
+    if (!canExport) return
     if (!summary) {
       showToast('Aucune donnée à exporter', 'error')
       return
@@ -254,7 +258,7 @@ export default function SuperAdminReportsPage() {
           </button>
           <button
             onClick={handleExportCsv}
-            disabled={!summary}
+              disabled={!canExport || loading || !summary}
             className="flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl hover:from-blue-700 hover:to-indigo-700 transition-colors shadow-lg shadow-blue-500/25 disabled:opacity-50"
           >
             <Download className="w-4 h-4" />

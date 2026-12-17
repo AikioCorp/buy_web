@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { analyticsService, AnalyticsPeriod, PostHogAdminReport } from '../../lib/api/analyticsService'
+import { useAuthStore } from '../../stores/authStore'
 
 const format = (n: number) => new Intl.NumberFormat('fr-FR').format(n)
 
 export default function PostHogReport({ period }: { period: AnalyticsPeriod }) {
+  const { user } = useAuthStore()
+  const accountId = user?.id == null ? null : String(user.id)
   const [report, setReport] = useState<PostHogAdminReport | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
@@ -20,7 +23,7 @@ export default function PostHogReport({ period }: { period: AnalyticsPeriod }) {
       if (active) setError(err.message || 'Impossible de charger les rapports PostHog')
     }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [period, revision])
+  }, [period, revision, accountId])
 
   const k = report?.kpis
   const max = Math.max(1, ...(report?.daily || []).flatMap(d => [d.visitors, d.pageViews]))

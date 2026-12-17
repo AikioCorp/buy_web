@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import HomepageManagementPage from '@/pages/dashboard/admin/HomepageManagementPage'
+import { useAuthStore } from '@/stores/authStore'
 import type { FeaturedProduct, HeroSlider, PromoBanner } from '@/lib/api/homepageService'
 
 const showToastMock = vi.fn()
@@ -100,6 +101,7 @@ const mockProducts = [
 
 describe('HomepageManagementPage - Produits Vedettes sans rechargement global', () => {
   beforeEach(() => {
+    useAuthStore.setState({ role: 'super_admin', user: { id: 'admin-1', permissions: [] } as any, isAuthenticated: true })
     showToastMock.mockReset()
     getSlidersMock.mockReset().mockResolvedValue({ data: mockSliders })
     getBannersMock.mockReset().mockResolvedValue({ data: mockBanners })

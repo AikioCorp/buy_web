@@ -1,4 +1,5 @@
 import React from 'react'
+import { adminPagePermissions } from '../../../config/adminPagePermissions'
 import { NavLink, Link } from 'react-router-dom'
 import { 
   LayoutDashboard, Users, Flag, BarChart, AlertCircle, Wallet,
@@ -17,7 +18,11 @@ type SidebarLinkProps = {
   onClick?: () => void
 }
 
-const SidebarLink: React.FC<SidebarLinkProps & { isCollapsed?: boolean }> = ({ to, icon, label, badge, end, onClick, isCollapsed }) => (
+const SidebarLink: React.FC<SidebarLinkProps & { isCollapsed?: boolean }> = ({ to, icon, label, badge, end, onClick, isCollapsed }) => {
+  const { hasPermission, isSuperAdmin } = usePermissions()
+  const required = adminPagePermissions(to)
+  if (!isSuperAdmin && required.length && !required.some(hasPermission)) return null
+  return (
   <NavLink 
     to={to}
     end={end}
@@ -54,7 +59,8 @@ const SidebarLink: React.FC<SidebarLinkProps & { isCollapsed?: boolean }> = ({ t
       </span>
     )}
   </NavLink>
-)
+  )
+}
 
 type AdminDashboardSidebarProps = {
   isOpen: boolean
@@ -63,7 +69,15 @@ type AdminDashboardSidebarProps = {
 
 const AdminDashboardSidebar: React.FC<AdminDashboardSidebarProps> = ({ isOpen, onClose }) => {
   const { user, logout } = useAuthStore()
-  const { canViewUsers, canViewShops, canViewProducts, canViewOrders } = usePermissions()
+  const { canViewUsers, canViewShops, canViewProducts, canViewOrders, hasPermission, isSuperAdmin } = usePermissions()
+  const canAccessPath = (path: string) => {
+    const required = adminPagePermissions(path)
+    return isSuperAdmin || !required.length || required.some(hasPermission)
+  }
+  const hasGestionLinks = ['/admin/users', '/admin/shops', '/admin/products', '/admin/categories', '/admin/orders'].some(canAccessPath)
+  const hasContenuLinks = ['/admin/homepage', '/admin/flash-sales', '/admin/coupons', '/admin/sms', '/admin/newsletter'].some(canAccessPath)
+  const hasModerationLinks = ['/admin/moderation', '/admin/reviews', '/admin/messages', '/admin/notifications'].some(canAccessPath)
+  const hasFinanceLinks = ['/admin/revenue', '/admin/reports', '/admin/analytics'].some(canAccessPath)
 
   // Only close sidebar on mobile when clicking a link
   const handleLinkClick = () => {
@@ -157,67 +171,83 @@ const AdminDashboardSidebar: React.FC<AdminDashboardSidebarProps> = ({ isOpen, o
         </div>
 
         {/* GESTION - Pages sensibles avec permissions */}
-        {isOpen && (
-          <p className="px-4 py-2 mt-6 text-xs font-semibold text-gray-400 uppercase tracking-wider">
-            Gestion
-          </p>
+        {hasGestionLinks && (
+          <>
+            {isOpen && (
+              <p className="px-4 py-2 mt-6 text-xs font-semibold text-gray-400 uppercase tracking-wider">
+                Gestion
+              </p>
+            )}
+            <div className="space-y-1">
+              {canViewUsers() && (
+                <SidebarLink to="/admin/users" icon={<Users size={20} />} label="Utilisateurs" onClick={handleLinkClick} isCollapsed={!isOpen} />
+              )}
+              {canViewShops() && (
+                <SidebarLink to="/admin/shops" icon={<Store size={20} />} label="Boutiques" onClick={handleLinkClick} isCollapsed={!isOpen} />
+              )}
+              {canViewProducts() && (
+                <SidebarLink to="/admin/products" icon={<Package size={20} />} label="Produits" onClick={handleLinkClick} isCollapsed={!isOpen} />
+              )}
+              {hasPermission('categories_view') && (
+                <SidebarLink to="/admin/categories" icon={<FolderTree size={20} />} label="Catégories" onClick={handleLinkClick} isCollapsed={!isOpen} />
+              )}
+              {canViewOrders() && (
+                <SidebarLink to="/admin/orders" icon={<ShoppingCart size={20} />} label="Commandes" onClick={handleLinkClick} isCollapsed={!isOpen} />
+              )}
+            </div>
+          </>
         )}
-        <div className="space-y-1">
-          {canViewUsers() && (
-            <SidebarLink to="/admin/users" icon={<Users size={20} />} label="Utilisateurs" onClick={handleLinkClick} isCollapsed={!isOpen} />
-          )}
-          {canViewShops() && (
-            <SidebarLink to="/admin/shops" icon={<Store size={20} />} label="Boutiques" onClick={handleLinkClick} isCollapsed={!isOpen} />
-          )}
-          {canViewProducts() && (
-            <SidebarLink to="/admin/products" icon={<Package size={20} />} label="Produits" onClick={handleLinkClick} isCollapsed={!isOpen} />
-          )}
-          {canViewProducts() && (
-            <SidebarLink to="/admin/categories" icon={<FolderTree size={20} />} label="Catégories" onClick={handleLinkClick} isCollapsed={!isOpen} />
-          )}
-          {canViewOrders() && (
-            <SidebarLink to="/admin/orders" icon={<ShoppingCart size={20} />} label="Commandes" onClick={handleLinkClick} isCollapsed={!isOpen} />
-          )}
-        </div>
 
-        {/* CONTENU - Toujours visible pour tous les admins */}
-        {isOpen && (
-          <p className="px-4 py-2 mt-6 text-xs font-semibold text-gray-400 uppercase tracking-wider">
-            Contenu & Marketing
-          </p>
+        {/* CONTENU & MARKETING */}
+        {hasContenuLinks && (
+          <>
+            {isOpen && (
+              <p className="px-4 py-2 mt-6 text-xs font-semibold text-gray-400 uppercase tracking-wider">
+                Contenu & Marketing
+              </p>
+            )}
+            <div className="space-y-1">
+              <SidebarLink to="/admin/homepage" icon={<LayoutGrid size={20} />} label="Page d'accueil" onClick={handleLinkClick} isCollapsed={!isOpen} />
+              <SidebarLink to="/admin/flash-sales" icon={<Zap size={20} />} label="Flash Sales" onClick={handleLinkClick} isCollapsed={!isOpen} />
+              <SidebarLink to="/admin/coupons" icon={<Gift size={20} />} label="Coupons" onClick={handleLinkClick} isCollapsed={!isOpen} />
+              <SidebarLink to="/admin/sms" icon={<Smartphone size={20} />} label="Marketing SMS" onClick={handleLinkClick} isCollapsed={!isOpen} />
+              <SidebarLink to="/admin/newsletter" icon={<Mail size={20} />} label="Newsletter" onClick={handleLinkClick} isCollapsed={!isOpen} />
+            </div>
+          </>
         )}
-        <div className="space-y-1">
-          <SidebarLink to="/admin/homepage" icon={<LayoutGrid size={20} />} label="Page d'accueil" onClick={handleLinkClick} isCollapsed={!isOpen} />
-          <SidebarLink to="/admin/flash-sales" icon={<Zap size={20} />} label="Flash Sales" onClick={handleLinkClick} isCollapsed={!isOpen} />
-          <SidebarLink to="/admin/coupons" icon={<Gift size={20} />} label="Coupons" onClick={handleLinkClick} isCollapsed={!isOpen} />
-          <SidebarLink to="/admin/sms" icon={<Smartphone size={20} />} label="Marketing SMS" onClick={handleLinkClick} isCollapsed={!isOpen} />
-          <SidebarLink to="/admin/newsletter" icon={<Mail size={20} />} label="Newsletter" onClick={handleLinkClick} isCollapsed={!isOpen} />
-        </div>
 
-        {/* MODERATION - Toujours visible pour tous les admins */}
-        {isOpen && (
-          <p className="px-4 py-2 mt-6 text-xs font-semibold text-gray-400 uppercase tracking-wider">
-            Modération
-          </p>
+        {/* MODERATION */}
+        {hasModerationLinks && (
+          <>
+            {isOpen && (
+              <p className="px-4 py-2 mt-6 text-xs font-semibold text-gray-400 uppercase tracking-wider">
+                Modération
+              </p>
+            )}
+            <div className="space-y-1">
+              <SidebarLink to="/admin/moderation" icon={<AlertCircle size={20} />} label="Modération" onClick={handleLinkClick} isCollapsed={!isOpen} />
+              <SidebarLink to="/admin/reviews" icon={<Star size={20} />} label="Avis" onClick={handleLinkClick} isCollapsed={!isOpen} />
+              <SidebarLink to="/admin/messages" icon={<MessageSquare size={20} />} label="Messages" onClick={handleLinkClick} isCollapsed={!isOpen} />
+              <SidebarLink to="/admin/notifications" icon={<Bell size={20} />} label="Notifications" onClick={handleLinkClick} isCollapsed={!isOpen} />
+            </div>
+          </>
         )}
-        <div className="space-y-1">
-          <SidebarLink to="/admin/moderation" icon={<AlertCircle size={20} />} label="Modération" onClick={handleLinkClick} isCollapsed={!isOpen} />
-          <SidebarLink to="/admin/reviews" icon={<Star size={20} />} label="Avis" onClick={handleLinkClick} isCollapsed={!isOpen} />
-          <SidebarLink to="/admin/messages" icon={<MessageSquare size={20} />} label="Messages" onClick={handleLinkClick} isCollapsed={!isOpen} />
-          <SidebarLink to="/admin/notifications" icon={<Bell size={20} />} label="Notifications" onClick={handleLinkClick} isCollapsed={!isOpen} />
-        </div>
 
-        {/* FINANCE - Toujours visible pour tous les admins */}
-        {isOpen && (
-          <p className="px-4 py-2 mt-6 text-xs font-semibold text-gray-400 uppercase tracking-wider">
-            Finance & Rapports
-          </p>
+        {/* FINANCE & RAPPORTS */}
+        {hasFinanceLinks && (
+          <>
+            {isOpen && (
+              <p className="px-4 py-2 mt-6 text-xs font-semibold text-gray-400 uppercase tracking-wider">
+                Finance & Rapports
+              </p>
+            )}
+            <div className="space-y-1">
+              <SidebarLink to="/admin/revenue" icon={<Wallet size={20} />} label="Revenus & Retraits" onClick={handleLinkClick} isCollapsed={!isOpen} />
+              <SidebarLink to="/admin/reports" icon={<Flag size={20} />} label="Rapports" onClick={handleLinkClick} isCollapsed={!isOpen} />
+              <SidebarLink to="/admin/analytics" icon={<BarChart size={20} />} label="Statistiques" onClick={handleLinkClick} isCollapsed={!isOpen} />
+            </div>
+          </>
         )}
-        <div className="space-y-1">
-          <SidebarLink to="/admin/revenue" icon={<Wallet size={20} />} label="Revenus & Retraits" onClick={handleLinkClick} isCollapsed={!isOpen} />
-          <SidebarLink to="/admin/reports" icon={<Flag size={20} />} label="Rapports" onClick={handleLinkClick} isCollapsed={!isOpen} />
-          <SidebarLink to="/admin/analytics" icon={<BarChart size={20} />} label="Statistiques" onClick={handleLinkClick} isCollapsed={!isOpen} />
-        </div>
 
         {/* MON COMPTE - Toujours visible */}
         {isOpen && (

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
   Search, Store, Edit2, Trash2, X, Save, Plus, Eye, MapPin, Phone, Mail,
   Image as ImageIcon, CheckCircle, XCircle, Clock, AlertTriangle,
@@ -21,21 +22,33 @@ type TabFilter = 'all' | 'pending' | 'approved' | 'rejected' | 'suspended';
 
 const SuperAdminShopsPage: React.FC = () => {
   const { showToast } = useToast()
+  const [searchParams] = useSearchParams()
+  const urlSearchParam = (searchParams.get('search') || '').trim()
   const {
     canViewShops,
     canEditShops,
     canDeleteShops,
     canCreateShops,
     canValidateShops,
+    hasPermission,
     isSuperAdmin
   } = usePermissions()
+  const canMessageShop = hasPermission('messages_manage')
+  const canManageRevenue = hasPermission('revenue_manage')
   const { setCache, getCache, isFresh } = useAdminCacheStore()
   const [shops, setShops] = useState<Shop[]>([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [searchQuery, setSearchQuery] = useState('')
+  const [searchQuery, setSearchQuery] = useState(() => urlSearchParam)
   const [currentPage, setCurrentPage] = useState(1)
+
+  useEffect(() => {
+    if (urlSearchParam) {
+      setSearchQuery(urlSearchParam)
+      setCurrentPage(1)
+    }
+  }, [urlSearchParam])
   const [totalCount, setTotalCount] = useState(0)
   const [activeTab, setActiveTab] = useState<TabFilter>('all')
 
@@ -271,6 +284,7 @@ const SuperAdminShopsPage: React.FC = () => {
   }
 
   const handleEditShop = (shop: Shop) => {
+    if (!canEditShops()) return
     setEditingShop(shop)
     setFormData({
       name: shop.name,
@@ -292,6 +306,7 @@ const SuperAdminShopsPage: React.FC = () => {
   }
 
   const handleSaveShop = async (data: any, logoFile?: File, bannerFile?: File) => {
+    if (!canEditShops()) return
     if (!editingShop) return
 
     try {
@@ -336,6 +351,7 @@ const SuperAdminShopsPage: React.FC = () => {
   }
 
   const handleDeleteClick = (shop: Shop) => {
+    if (!canDeleteShops()) return
     setShopToDelete(shop)
     setIsDeleteModalOpen(true)
   }
@@ -365,6 +381,7 @@ const SuperAdminShopsPage: React.FC = () => {
 
   // Action handlers for approve/reject/suspend
   const handleOpenActionModal = (shop: Shop, type: 'approve' | 'reject' | 'suspend') => {
+    if (!canValidateShops()) return
     setSelectedShopForAction(shop)
     setActionType(type)
     setActionReason('')
@@ -372,6 +389,7 @@ const SuperAdminShopsPage: React.FC = () => {
   }
 
   const handleConfirmAction = async () => {
+    if (!canValidateShops()) return
     if (!selectedShopForAction || !actionType) return
 
     try {
@@ -403,6 +421,7 @@ const SuperAdminShopsPage: React.FC = () => {
   }
 
   const handleToggleActive = async (shop: Shop) => {
+    if (!canEditShops()) return
     try {
       setActionLoading(true)
       if (shop.is_active) {
@@ -420,6 +439,7 @@ const SuperAdminShopsPage: React.FC = () => {
   }
 
   const handleOpenMessageModal = (shop: Shop) => {
+    if (!canMessageShop) return
     setSelectedShopForAction(shop)
     setMessageContent('')
     setIsMessageModalOpen(true)
@@ -489,6 +509,7 @@ const SuperAdminShopsPage: React.FC = () => {
   }
 
   const handleConfirmDelete = async () => {
+    if (!canDeleteShops()) return
     if (!shopToDelete) return
 
     try {
@@ -527,6 +548,7 @@ const SuperAdminShopsPage: React.FC = () => {
   }
 
   const handleSaveNewShop = async (data: any, logoFile?: File, bannerFile?: File) => {
+    if (!canCreateShops()) return
     if (!data.name || !data.slug) {
       showToast('Veuillez remplir tous les champs obligatoires (nom, slug)', 'error')
       return
@@ -825,40 +847,45 @@ const SuperAdminShopsPage: React.FC = () => {
                     </div>
 
                     {/* Toggle Active + Featured */}
-                    <div className="flex items-center justify-between py-2 border-t border-gray-100">
-                      <span className="text-sm text-gray-600">Boutique active</span>
-                      <button
-                        onClick={() => handleToggleActive(shop)}
-                        disabled={actionLoading}
-                        className={`relative w-11 h-6 rounded-full transition-colors ${shop.is_active ? 'bg-green-500' : 'bg-gray-300'}`}
-                      >
-                        <span className={`absolute top-1 w-4 h-4 bg-white rounded-full shadow transition-transform ${shop.is_active ? 'left-6' : 'left-1'}`} />
-                      </button>
-                    </div>
-                    <div className="flex items-center justify-between py-2 border-b border-gray-100 mb-3">
-                      <span className="text-sm text-gray-600 flex items-center gap-1">
-                        <Star size={14} className={shop.is_featured ? 'text-amber-500 fill-amber-500' : 'text-gray-400'} />
-                        En vedette
-                      </span>
-                      <button
-                        onClick={async () => {
-                          try {
-                            setActionLoading(true)
-                            await shopsService.toggleFeatured(shop.id)
-                            showToast(shop.is_featured ? 'Boutique retirée des vedettes' : 'Boutique mise en vedette', 'success')
-                            loadShops()
-                          } catch (err: any) {
-                            showToast(err.message || 'Erreur', 'error')
-                          } finally {
-                            setActionLoading(false)
-                          }
-                        }}
-                        disabled={actionLoading}
-                        className={`relative w-11 h-6 rounded-full transition-colors ${shop.is_featured ? 'bg-amber-500' : 'bg-gray-300'}`}
-                      >
-                        <span className={`absolute top-1 w-4 h-4 bg-white rounded-full shadow transition-transform ${shop.is_featured ? 'left-6' : 'left-1'}`} />
-                      </button>
-                    </div>
+                    {canEditShops() && (
+                      <>
+                        <div className="flex items-center justify-between py-2 border-t border-gray-100">
+                          <span className="text-sm text-gray-600">Boutique active</span>
+                          <button
+                            onClick={() => handleToggleActive(shop)}
+                            disabled={actionLoading}
+                            className={`relative w-11 h-6 rounded-full transition-colors ${shop.is_active ? 'bg-green-500' : 'bg-gray-300'}`}
+                          >
+                            <span className={`absolute top-1 w-4 h-4 bg-white rounded-full shadow transition-transform ${shop.is_active ? 'left-6' : 'left-1'}`} />
+                          </button>
+                        </div>
+                        <div className="flex items-center justify-between py-2 border-b border-gray-100 mb-3">
+                          <span className="text-sm text-gray-600 flex items-center gap-1">
+                            <Star size={14} className={shop.is_featured ? 'text-amber-500 fill-amber-500' : 'text-gray-400'} />
+                            En vedette
+                          </span>
+                          <button
+                            onClick={async () => {
+                              if (!canEditShops()) return
+                              try {
+                                setActionLoading(true)
+                                await shopsService.toggleFeatured(shop.id)
+                                showToast(shop.is_featured ? 'Boutique retirée des vedettes' : 'Boutique mise en vedette', 'success')
+                                loadShops()
+                              } catch (err: any) {
+                                showToast(err.message || 'Erreur', 'error')
+                              } finally {
+                                setActionLoading(false)
+                              }
+                            }}
+                            disabled={actionLoading}
+                            className={`relative w-11 h-6 rounded-full transition-colors ${shop.is_featured ? 'bg-amber-500' : 'bg-gray-300'}`}
+                          >
+                            <span className={`absolute top-1 w-4 h-4 bg-white rounded-full shadow transition-transform ${shop.is_featured ? 'left-6' : 'left-1'}`} />
+                          </button>
+                        </div>
+                      </>
+                    )}
 
                     {/* Actions */}
                     <div className="flex gap-2">
@@ -869,41 +896,49 @@ const SuperAdminShopsPage: React.FC = () => {
                         <Eye size={14} />
                         Voir
                       </button>
-                      <button
-                        onClick={() => handleOpenMessageModal(shop)}
-                        className="flex items-center justify-center gap-1.5 px-3 py-2 bg-blue-50 text-blue-600 rounded-lg text-sm font-medium hover:bg-blue-100 transition-colors"
-                        title="Envoyer un message"
-                      >
-                        <MessageSquare size={14} />
-                      </button>
-                      <button
-                        onClick={() => {
-                          setCommissionShop(shop)
-                          setIsCommissionModalOpen(true)
-                        }}
-                        className="flex items-center justify-center gap-1.5 px-3 py-2 bg-purple-50 text-purple-600 rounded-lg text-sm font-medium hover:bg-purple-100 transition-colors"
-                        title="Gérer les commissions"
-                      >
-                        <DollarSign size={14} />
-                      </button>
-                      <button
-                        onClick={() => handleEditShop(shop)}
-                        className="flex items-center justify-center gap-1.5 px-3 py-2 bg-indigo-50 text-indigo-600 rounded-lg text-sm font-medium hover:bg-indigo-100 transition-colors"
-                        title="Modifier"
-                      >
-                        <Edit2 size={14} />
-                      </button>
-                      <button
-                        onClick={() => handleDeleteClick(shop)}
-                        className="flex items-center justify-center gap-1.5 px-3 py-2 bg-red-50 text-red-600 rounded-lg text-sm font-medium hover:bg-red-100 transition-colors"
-                        title="Supprimer"
-                      >
-                        <Trash2 size={14} />
-                      </button>
+                      {canMessageShop && (
+                        <button
+                          onClick={() => handleOpenMessageModal(shop)}
+                          className="flex items-center justify-center gap-1.5 px-3 py-2 bg-blue-50 text-blue-600 rounded-lg text-sm font-medium hover:bg-blue-100 transition-colors"
+                          title="Envoyer un message"
+                        >
+                          <MessageSquare size={14} />
+                        </button>
+                      )}
+                      {canManageRevenue && (
+                        <button
+                          onClick={() => {
+                            setCommissionShop(shop)
+                            setIsCommissionModalOpen(true)
+                          }}
+                          className="flex items-center justify-center gap-1.5 px-3 py-2 bg-purple-50 text-purple-600 rounded-lg text-sm font-medium hover:bg-purple-100 transition-colors"
+                          title="Gérer les commissions"
+                        >
+                          <DollarSign size={14} />
+                        </button>
+                      )}
+                      {canEditShops() && (
+                        <button
+                          onClick={() => handleEditShop(shop)}
+                          className="flex items-center justify-center gap-1.5 px-3 py-2 bg-indigo-50 text-indigo-600 rounded-lg text-sm font-medium hover:bg-indigo-100 transition-colors"
+                          title="Modifier"
+                        >
+                          <Edit2 size={14} />
+                        </button>
+                      )}
+                      {canDeleteShops() && (
+                        <button
+                          onClick={() => handleDeleteClick(shop)}
+                          className="flex items-center justify-center gap-1.5 px-3 py-2 bg-red-50 text-red-600 rounded-lg text-sm font-medium hover:bg-red-100 transition-colors"
+                          title="Supprimer"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      )}
                     </div>
 
                     {/* Approval Actions for pending shops */}
-                    {(shop.status === 'pending' || (!shop.status && !shop.is_active)) && (
+                    {canValidateShops() && (shop.status === 'pending' || (!shop.status && !shop.is_active)) && (
                       <div className="flex gap-2 mt-2 pt-2 border-t border-gray-100">
                         <button
                           onClick={() => handleOpenActionModal(shop, 'approve')}
@@ -923,7 +958,7 @@ const SuperAdminShopsPage: React.FC = () => {
                     )}
 
                     {/* Suspend action for approved shops */}
-                    {(shop.status === 'approved' || (shop.is_active && !shop.status)) && (
+                    {canValidateShops() && (shop.status === 'approved' || (shop.is_active && !shop.status)) && (
                       <div className="mt-2 pt-2 border-t border-gray-100">
                         <button
                           onClick={() => handleOpenActionModal(shop, 'suspend')}
@@ -1063,7 +1098,7 @@ const SuperAdminShopsPage: React.FC = () => {
               >
                 <X size={20} />
               </button>
-              {!isEditingInView && (
+              {!isEditingInView && canEditShops() && (
                 <button
                   onClick={() => setIsEditingInView(true)}
                   className="absolute top-4 right-16 p-2 bg-white/90 backdrop-blur-sm rounded-full hover:bg-white transition-colors"
@@ -1350,9 +1385,10 @@ const SuperAdminShopsPage: React.FC = () => {
                   </>
                 ) : (
                   <>
-                    {viewingShop.is_active && !viewingShop.is_verified && (
+                    {canValidateShops() && viewingShop.is_active && !viewingShop.is_verified && (
                       <button
                         onClick={async () => {
+                          if (!canValidateShops()) return
                           try {
                             setActionLoading(true)
                             await shopsService.verifyShop(viewingShop.id)
@@ -1372,33 +1408,38 @@ const SuperAdminShopsPage: React.FC = () => {
                         Vérifier
                       </button>
                     )}
-                    <button
-                      onClick={async () => {
-                        try {
-                          setActionLoading(true)
-                          await shopsService.toggleFeatured(viewingShop.id)
-                          showToast(viewingShop.is_featured ? 'Boutique retirée des vedettes' : 'Boutique mise en vedette', 'success')
-                          loadShops()
-                          setIsViewModalOpen(false)
-                        } catch (err: any) {
-                          showToast(err.message || 'Erreur', 'error')
-                        } finally {
-                          setActionLoading(false)
-                        }
-                      }}
-                      disabled={actionLoading}
-                      className={`flex items-center gap-2 px-6 py-2.5 rounded-xl transition-colors font-medium ${viewingShop.is_featured ? 'bg-gray-500 text-white hover:bg-gray-600' : 'bg-amber-500 text-white hover:bg-amber-600'}`}
-                    >
-                      <Star size={18} />
-                      {viewingShop.is_featured ? 'Retirer vedette' : 'Mettre en vedette'}
-                    </button>
-                    <button
-                      onClick={() => setIsEditingInView(true)}
-                      className="flex items-center gap-2 px-6 py-2.5 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 transition-colors font-medium"
-                    >
-                      <Edit2 size={18} />
-                      Modifier
-                    </button>
+                    {canEditShops() && (
+                      <>
+                        <button
+                          onClick={async () => {
+                            if (!canEditShops()) return
+                            try {
+                              setActionLoading(true)
+                              await shopsService.toggleFeatured(viewingShop.id)
+                              showToast(viewingShop.is_featured ? 'Boutique retirée des vedettes' : 'Boutique mise en vedette', 'success')
+                              loadShops()
+                              setIsViewModalOpen(false)
+                            } catch (err: any) {
+                              showToast(err.message || 'Erreur', 'error')
+                            } finally {
+                              setActionLoading(false)
+                            }
+                          }}
+                          disabled={actionLoading}
+                          className={`flex items-center gap-2 px-6 py-2.5 rounded-xl transition-colors font-medium ${viewingShop.is_featured ? 'bg-gray-500 text-white hover:bg-gray-600' : 'bg-amber-500 text-white hover:bg-amber-600'}`}
+                        >
+                          <Star size={18} />
+                          {viewingShop.is_featured ? 'Retirer vedette' : 'Mettre en vedette'}
+                        </button>
+                        <button
+                          onClick={() => setIsEditingInView(true)}
+                          className="flex items-center gap-2 px-6 py-2.5 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 transition-colors font-medium"
+                        >
+                          <Edit2 size={18} />
+                          Modifier
+                        </button>
+                      </>
+                    )}
                   </>
                 )}
               </div>

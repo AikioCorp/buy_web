@@ -346,14 +346,16 @@ export const shopsService = {
    */
   async getAllShopsAdmin(params?: {
     page?: number;
+    page_size?: number;
     search?: string;
     is_active?: boolean;
     business_type?: ShopBusinessType;
-  }): Promise<{ data: ShopsListResponse | undefined; status?: number }> {
+  }): Promise<{ data: ShopsListResponse | undefined; error?: string; status?: number }> {
     try {
       const queryParams = new URLSearchParams();
       queryParams.append('include_inactive', 'true'); // Admin sees all shops
       if (params?.page) queryParams.append('page', params.page.toString());
+      if (params?.page_size) queryParams.append('page_size', params.page_size.toString());
       if (params?.search) queryParams.append('search', params.search);
       if (params?.is_active !== undefined) queryParams.append('is_active', params.is_active.toString());
       if (params?.business_type) queryParams.append('business_type', params.business_type);
@@ -361,10 +363,11 @@ export const shopsService = {
       const endpoint = `/api/shops?${queryParams.toString()}`;
       const response = await apiClient.get<ShopsListResponse | Shop[]>(endpoint);
 
-      // Gérer les erreurs d'authentification silencieusement
+      // Gérer les erreurs d'authentification ou réseau
       if (response.error || response.status === 401 || response.status === 403) {
         return {
           data: { count: 0, next: null, previous: null, results: [] },
+          error: response.error || `Erreur HTTP ${response.status}`,
           status: response.status
         };
       }
@@ -387,6 +390,7 @@ export const shopsService = {
       }
       return {
         data: { count: 0, next: null, previous: null, results: [] },
+        error: error?.message || 'Erreur lors du chargement des boutiques',
         status: error.response?.status || 500
       };
     }

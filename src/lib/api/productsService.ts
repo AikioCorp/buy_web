@@ -470,6 +470,7 @@ export const productsService = {
     is_on_promo?: boolean;
     include_inactive?: boolean;
     is_active?: boolean;
+    light?: boolean;
   }) {
     try {
       const queryParams = new URLSearchParams();
@@ -490,8 +491,9 @@ export const productsService = {
       if (params?.include_inactive !== false) queryParams.append('include_inactive', 'true');
       if (params?.is_active !== undefined) queryParams.append('is_active', String(params.is_active));
       
-      // Force light=false pour obtenir tous les champs (promo_price, promo_start_date, promo_end_date, etc.)
-      queryParams.append('light', 'false');
+      // Par défaut light=false pour obtenir tous les champs (promo_price, promo_start_date, promo_end_date, etc.),
+      // mais autorise light=true pour les comptages rapides du dashboard.
+      queryParams.append('light', params?.light ? 'true' : 'false');
 
       // Essayer l'endpoint admin d'abord
       const endpoint = `/api/products${queryParams.toString() ? `?${queryParams}` : ''}`;

@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import { usePermissions } from '../../../hooks/usePermissions'
 import { 
   Settings, Save, Bell, Globe, CreditCard, Truck, Shield, 
   Mail, Phone, MapPin, Image, Palette, ToggleLeft, ToggleRight
@@ -11,6 +12,8 @@ interface SettingSection {
 }
 
 const SuperAdminSettingsPage: React.FC = () => {
+  const { canEditSettings } = usePermissions()
+  const canEdit = canEditSettings()
   const [activeSection, setActiveSection] = useState('general')
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
@@ -48,6 +51,7 @@ const SuperAdminSettingsPage: React.FC = () => {
   ]
 
   const handleSave = async () => {
+    if (!canEdit) return
     setSaving(true)
     // Simuler la sauvegarde
     await new Promise(resolve => setTimeout(resolve, 1500))
@@ -78,12 +82,13 @@ const SuperAdminSettingsPage: React.FC = () => {
           <h1 className="text-3xl font-bold text-gray-900">Paramètres</h1>
           <p className="text-gray-600 mt-1">Configuration de la plateforme BuyMore</p>
         </div>
+        {canEdit && (
         <button
           onClick={handleSave}
           disabled={saving}
           className={`mt-4 md:mt-0 flex items-center gap-2 px-6 py-2.5 rounded-lg font-medium transition-colors ${
-            saved 
-              ? 'bg-green-600 text-white' 
+            saved
+              ? 'bg-green-600 text-white'
               : 'bg-indigo-600 text-white hover:bg-indigo-700'
           } disabled:opacity-50`}
         >
@@ -104,6 +109,7 @@ const SuperAdminSettingsPage: React.FC = () => {
             </>
           )}
         </button>
+        )}
       </div>
 
       <div className="flex flex-col lg:flex-row gap-6">

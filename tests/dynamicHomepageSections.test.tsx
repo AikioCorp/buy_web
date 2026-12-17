@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import HomepageManagementPage from '@/pages/dashboard/admin/HomepageManagementPage'
 import DealsPage from '@/pages/DealsPage'
+import { useAuthStore } from '@/stores/authStore'
 import {
   type DynamicHomepageSection,
   type FeaturedProduct,
@@ -122,6 +123,7 @@ const mockBanners: PromoBanner[] = [
 describe('Sections dynamiques de la page d’accueil', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
+    useAuthStore.setState({ role: 'super_admin', user: { id: 'admin-1', permissions: [] } as any, isAuthenticated: true })
     showToastMock.mockReset()
     getSlidersMock.mockReset().mockResolvedValue({ data: mockSliders })
     getBannersMock.mockReset().mockResolvedValue({ data: mockBanners })

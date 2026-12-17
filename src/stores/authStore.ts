@@ -7,6 +7,13 @@ import { persist } from 'zustand/middleware';
 import { authService, apiClient, type User, type UserRole } from '../lib/api';
 import { buildPostHogPersonProperties, identifyPostHogUser, resetPostHog } from '../lib/analytics/posthog';
 import analytics from '../lib/analytics/tracker';
+import { useDashboardStore } from './dashboardStore';
+import { useAdminCacheStore } from './adminCacheStore';
+
+const clearSessionCaches = () => {
+  useDashboardStore.getState().clearCache();
+  useAdminCacheStore.getState().clearCache();
+};
 
 interface AuthState {
   user: User | null;
@@ -179,6 +186,7 @@ export const useAuthStore = create<AuthState>()(
               if (!user.id && user.user_id) user.id = user.user_id;
               const role = determineRole(user);
 
+              clearSessionCaches();
               const normalizedUser = { ...user, role } as User;
               set({
                 user: normalizedUser,
@@ -259,6 +267,7 @@ export const useAuthStore = create<AuthState>()(
               id: userFromResponse.id || responseData.user_id,
             };
             const role = determineRole(userData);
+            clearSessionCaches();
             const normalizedUser = { ...userData, role } as User;
             set({ user: normalizedUser, role, isAuthenticated: true, isLoading: false, error: null });
             if (normalizedUser.id) {
@@ -296,6 +305,7 @@ export const useAuthStore = create<AuthState>()(
             role: null,
             error: null,
           });
+          clearSessionCaches();
           localStorage.removeItem('auth-storage'); // Nettoyer aussi le persist zustand si nécessaire
           resetPostHog();
         }
@@ -303,20 +313,16 @@ export const useAuthStore = create<AuthState>()(
 
       loadUser: async () => {
         if (!authService.isAuthenticated()) {
-          set({ user: null, isAuthenticated: false, role: null });
+          clearSessionCaches();
+          set({ user: null, isAuthenticated: false, role: null, isLoading: false });
           return;
         }
 
-        // Si l'utilisateur est déjà authentifié avec un rôle (login vient de se terminer),
-        // ne pas écraser le rôle avec un second appel /auth/me
         const currentState = get();
-        if (currentState.isAuthenticated && currentState.user && currentState.role) {
-          console.log('loadUser: User already authenticated with role:', currentState.role, '- skipping /auth/me');
-          set({ isLoading: false });
-          return;
+        const hasHydratedUser = Boolean(currentState.isAuthenticated && currentState.user && currentState.role);
+        if (!hasHydratedUser) {
+          set({ isLoading: true });
         }
-
-        set({ isLoading: true });
 
         try {
           const response = await authService.getCurrentUser();
@@ -329,27 +335,44 @@ export const useAuthStore = create<AuthState>()(
           }
 
           if (response.data) {
-            // Fusionner les données: préserver les flags booléens existants s'ils sont true
-            // car false peut écraser un true légitime (ex: is_staff=true écrasé par false)
             const existingUser = get().user as any;
             const newData = response.data as any;
+            const nextId = newData.id ?? newData.user_id;
+            const sameUser = Boolean(
+              existingUser?.id != null &&
+              nextId != null &&
+              String(existingUser.id) === String(nextId)
+            );
 
+            if (!sameUser && existingUser?.id != null) {
+              clearSessionCaches();
+            }
+
+            // Respecter les valeurs renvoyées par le serveur, y compris les révocations
+            // (is_superuser=false, is_staff=false, permissions=[]).
             const mergedUser: any = {
               ...newData,
-              // Préserver le flag s'il est true dans l'état existant OU dans la nouvelle réponse
-              is_superuser: newData.is_superuser === true || existingUser?.is_superuser === true,
-              is_staff: newData.is_staff === true || existingUser?.is_staff === true,
-              is_seller: newData.is_seller === true || existingUser?.is_seller === true,
-              permissions: newData.permissions?.length > 0 ? newData.permissions : (existingUser?.permissions ?? []),
-            }
-            const role = determineRole(mergedUser)
-            console.log('User permissions loaded:', mergedUser.permissions)
+              id: nextId,
+              is_superuser: typeof newData.is_superuser === 'boolean'
+                ? newData.is_superuser
+                : (sameUser ? existingUser?.is_superuser === true : false),
+              is_staff: typeof newData.is_staff === 'boolean'
+                ? newData.is_staff
+                : (sameUser ? existingUser?.is_staff === true : false),
+              is_seller: typeof newData.is_seller === 'boolean'
+                ? newData.is_seller
+                : (sameUser ? existingUser?.is_seller === true : false),
+              permissions: Array.isArray(newData.permissions)
+                ? newData.permissions
+                : (sameUser && Array.isArray(existingUser?.permissions) ? existingUser.permissions : []),
+            };
+            const role = determineRole(mergedUser);
             set({
               user: { ...mergedUser, role } as User,
               role,
               isAuthenticated: true,
               isLoading: false,
-            })
+            });
           } else {
             // Si erreur autre que 401, mais on a un token
             // On garde l'état actuel mais on arrête le loading

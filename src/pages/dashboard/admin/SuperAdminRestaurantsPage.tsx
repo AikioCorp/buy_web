@@ -6,9 +6,11 @@ import { AdminPageHeader } from '../../../components/admin/AdminPageHeader'
 import { AdminKpiCard } from '../../../components/admin/AdminKpiCard'
 import { AdminFilterBar, AdminActiveFilterChip } from '../../../components/admin/AdminFilterBar'
 import { AdminSkeleton, AdminEmptyState } from '../../../components/admin/AdminSkeleton'
+import { usePermissions } from '../../../hooks/usePermissions'
 
 const SuperAdminRestaurantsPage: React.FC = () => {
   const { showToast } = useToast()
+  const { canCreateShops, canEditShops, canDeleteShops, canValidateShops } = usePermissions()
   const [restaurants, setRestaurants] = useState<Shop[]>([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -278,14 +280,16 @@ const SuperAdminRestaurantsPage: React.FC = () => {
         }}
         refreshing={refreshing}
         actions={
-          <button
-            type="button"
-            onClick={handleCreateRestaurant}
-            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold bg-gradient-to-r from-indigo-600 to-violet-600 text-white rounded-xl hover:from-indigo-700 hover:to-violet-700 shadow-sm transition-all"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Nouveau Restaurant</span>
-          </button>
+          canCreateShops() ? (
+            <button
+              type="button"
+              onClick={handleCreateRestaurant}
+              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold bg-gradient-to-r from-indigo-600 to-violet-600 text-white rounded-xl hover:from-indigo-700 hover:to-violet-700 shadow-sm transition-all"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Nouveau Restaurant</span>
+            </button>
+          ) : undefined
         }
       />
 
@@ -427,8 +431,8 @@ const SuperAdminRestaurantsPage: React.FC = () => {
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                         <div className="flex items-center justify-end gap-2">
-                          {!restaurant.is_active ? (
-                            <button 
+                          {canValidateShops() && (!restaurant.is_active ? (
+                            <button
                               onClick={() => handleValidateRestaurant(restaurant)}
                               className="text-green-600 hover:text-green-900 px-2 py-1 rounded bg-green-50 hover:bg-green-100"
                               title="Valider"
@@ -437,7 +441,7 @@ const SuperAdminRestaurantsPage: React.FC = () => {
                               <CheckCircle size={16} />
                             </button>
                           ) : (
-                            <button 
+                            <button
                               onClick={() => handleDeactivateRestaurant(restaurant)}
                               className="text-yellow-600 hover:text-yellow-900 px-2 py-1 rounded bg-yellow-50 hover:bg-yellow-100"
                               title="Désactiver"
@@ -445,21 +449,25 @@ const SuperAdminRestaurantsPage: React.FC = () => {
                             >
                               <XCircle size={16} />
                             </button>
+                          ))}
+                          {canEditShops() && (
+                            <button
+                              onClick={() => handleEditRestaurant(restaurant)}
+                              className="text-indigo-600 hover:text-indigo-900"
+                              title="Modifier"
+                            >
+                              <Edit2 size={16} />
+                            </button>
                           )}
-                          <button 
-                            onClick={() => handleEditRestaurant(restaurant)}
-                            className="text-indigo-600 hover:text-indigo-900"
-                            title="Modifier"
-                          >
-                            <Edit2 size={16} />
-                          </button>
-                          <button 
-                            onClick={() => handleDeleteClick(restaurant)}
-                            className="text-red-600 hover:text-red-900"
-                            title="Supprimer"
-                          >
-                            <Trash2 size={16} />
-                          </button>
+                          {canDeleteShops() && (
+                            <button
+                              onClick={() => handleDeleteClick(restaurant)}
+                              className="text-red-600 hover:text-red-900"
+                              title="Supprimer"
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

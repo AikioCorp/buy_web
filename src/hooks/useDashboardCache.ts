@@ -1,21 +1,95 @@
 import { useCallback, useEffect } from 'react'
 import { useDashboardStore } from '../stores/dashboardStore'
+import { useAuthStore } from '../stores/authStore'
 import { usersService } from '../lib/api/usersService'
 import { ordersService } from '../lib/api/ordersService'
 import { shopsService } from '../lib/api/shopsService'
 import { productsService } from '../lib/api/productsService'
 
+// Déduplication en vol par compte pour éviter les rafales d'appels en double sur mobile
+let inFlightDashboardFetch: { ownerId: string | null; promise: Promise<void> } | null = null
+
+/**
+ * Extraire les données d'une réponse API normalisée
+ */
+const extractData = (res: any) => {
+  if (!res?.data) return { list: [], count: 0, raw: null }
+  const raw = res.data
+  const inner = raw?.data || raw
+  if (Array.isArray(inner)) {
+    return { list: inner, count: inner.length, raw: inner }
+  }
+  const list = inner.results || []
+  const count = typeof inner.count === 'number' ? inner.count : list.length
+  return { list, count, raw: inner }
+}
+
+const fetchDashboardSnapshot = async () => {
+  // Requêtes légères en parallèle : volumes réduits pour navigateur mobile
+  // - users: pageSize=1 (utilise counts globaux renvoyés par /api/admin/users)
+  // - orders: page_size=10 (seules les 10 dernières commandes sont affichées)
+  // - pending orders: page_size=1 (seul le count est utile)
+  // - shops: page_size=1 (seul le count / counts est utile)
+  // - products: page_size=1 + light=true (évite de charger 20+ fiches complètes avec médias/variantes)
+  const [usersRes, ordersRes, pendingRes, shopsRes, productsRes] = await Promise.allSettled([
+    usersService.getAllUsers({ page: 1, pageSize: 1 }),
+    ordersService.getAllOrdersAdmin({ page: 1, page_size: 10 }),
+    ordersService.getAllOrdersAdmin({ page: 1, page_size: 1, status: 'pending' as any }),
+    shopsService.getAllShopsAdmin({ page: 1, page_size: 1 }),
+    productsService.getAllProductsAdmin({ page: 1, page_size: 1, light: true }),
+  ])
+
+  let totalUsers = 0, totalOrders = 0, totalShops = 0, totalProducts = 0
+  let totalRevenue = 0, pendingOrders = 0, activeVendors = 0
+  let recentOrders: any[] = []
+
+  if (usersRes.status === 'fulfilled') {
+    const { list, count, raw } = extractData(usersRes.value)
+    totalUsers = raw?.counts?.total ?? count
+    activeVendors = raw?.counts?.vendors ?? list.filter((u: any) => u.is_seller && u.is_active !== false).length
+  }
+
+  if (ordersRes.status === 'fulfilled') {
+    const { list, count, raw } = extractData(ordersRes.value)
+    totalOrders = count
+    totalRevenue = list.reduce((sum: number, o: any) => {
+      const amt = parseFloat(o.total_amount || '0')
+      return sum + (isNaN(amt) ? 0 : amt)
+    }, 0)
+    recentOrders = list.slice(0, 10)
+    if (typeof raw?.status_counts?.pending === 'number') {
+      pendingOrders = raw.status_counts.pending
+    }
+  }
+
+  if (pendingRes.status === 'fulfilled') {
+    const { list, count } = extractData(pendingRes.value)
+    pendingOrders = count > 0 ? count : list.length
+  }
+
+  if (shopsRes.status === 'fulfilled') {
+    const { count, raw } = extractData(shopsRes.value)
+    totalShops = raw?.counts?.total ?? count
+  }
+
+  if (productsRes.status === 'fulfilled') {
+    const { count } = extractData(productsRes.value)
+    totalProducts = count
+  }
+
+  return {
+    stats: { totalUsers, totalOrders, totalShops, totalProducts, totalRevenue, pendingOrders, activeVendors },
+    recentOrders,
+  }
+}
+
 /**
  * Hook optimisé pour charger et cacher les données du dashboard Admin & SuperAdmin.
- * 
- * Stratégie de récupération :
- * - 5 requêtes parallèles (Promise.allSettled) pour une rapidité maximale
- * - Requête séparée pour les commandes "pending" afin d'avoir le count exact
- * - page_size par défaut (pas de page_size=1 car l'API renvoie count = results.length)
- * - Cache via Zustand store avec TTL de staleness
- * - Logs détaillés en dev pour le debugging
+ * Cache isolé par compte (ownerId), dédupliqué en vol et allégé pour navigateur mobile.
  */
 export const useDashboardCache = () => {
+  const { user } = useAuthStore()
+  const accountId = user?.id == null ? null : String(user.id)
   const {
     data,
     loading,
@@ -25,172 +99,76 @@ export const useDashboardCache = () => {
     setError,
     clearCache,
     isDataStale,
-    updateStats,
-    updateRecentOrders
   } = useDashboardStore()
 
-  /**
-   * Extraire les données d'une réponse API normalisée
-   */
-  const extractData = (res: any) => {
-    if (!res?.data) return { list: [], count: 0 }
-    const raw = res.data
-    // L'API peut renvoyer {data: {results, count}} ou {results, count} ou un Array
-    const inner = raw?.data || raw
-    if (Array.isArray(inner)) {
-      return { list: inner, count: inner.length }
-    }
-    const list = inner.results || []
-    // Utiliser count de l'API, mais si count === list.length ET list est plein,
-    // c'est probablement un count par page, pas le total global
-    const count = inner.count || list.length
-    return { list, count }
-  }
+  // Ne jamais exposer le cache d'un autre compte
+  const scopedData = data && (!accountId || data.ownerId === accountId) ? data : null
 
-  // Charger les données du dashboard
   const loadDashboardData = useCallback(async (forceRefresh = false) => {
-    if (!forceRefresh && data && !isDataStale()) {
-      if (import.meta.env.DEV) console.log('📦 Utilisation du cache dashboard')
+    if (!forceRefresh && scopedData && !isDataStale(accountId)) {
       return
     }
 
-    try {
-      setLoading(true)
-      setError(null)
-
-      if (import.meta.env.DEV) console.log('🔄 Chargement des données dashboard...')
-
-      // 5 requêtes parallèles — aucune n'attend les autres
-      const [usersRes, ordersRes, pendingRes, shopsRes, productsRes] = await Promise.allSettled([
-        usersService.getAllUsers(1, 50),                              // 50 users pour compter les vendeurs
-        ordersService.getAllOrdersAdmin({ page: 1 }),                 // Commandes récentes + count total
-        ordersService.getAllOrdersAdmin({ page: 1, status: 'pending' as any }), // Count exact des pending
-        shopsService.getAllShopsAdmin({ page: 1 }),                   // Boutiques + count
-        productsService.getAllProductsAdmin({ page: 1 }),             // Produits (page_size défaut)
-      ])
-
-      let totalUsers = 0, totalOrders = 0, totalShops = 0, totalProducts = 0
-      let totalRevenue = 0, pendingOrders = 0, activeVendors = 0
-      let recentOrders: any[] = []
-
-      // ── Users ──
-      if (usersRes.status === 'fulfilled') {
-        const { list, count } = extractData(usersRes.value)
-        totalUsers = count
-        activeVendors = list.filter((u: any) => u.is_seller && u.is_active !== false).length
-        if (import.meta.env.DEV) console.log(`👥 Users: ${totalUsers} total, ${activeVendors} vendeurs (sur ${list.length} chargés)`)
-      }
-
-      // ── Orders (toutes) ──
-      if (ordersRes.status === 'fulfilled') {
-        const { list, count } = extractData(ordersRes.value)
-        totalOrders = count
-        totalRevenue = list.reduce((sum: number, o: any) => {
-          const amt = parseFloat(o.total_amount || '0')
-          return sum + (isNaN(amt) ? 0 : amt)
-        }, 0)
-        recentOrders = list.slice(0, 10)
-        if (import.meta.env.DEV) console.log(`🛒 Orders: ${totalOrders} total, revenu=${totalRevenue} (${list.length} chargées)`)
-      }
-
-      // ── Commandes en attente ──
-      if (pendingRes.status === 'fulfilled') {
-        const { list, count } = extractData(pendingRes.value)
-        pendingOrders = count > 0 ? count : list.length
-        if (import.meta.env.DEV) console.log(`⏳ Pending: ${pendingOrders}`)
-      }
-
-      // ── Shops ──
-      if (shopsRes.status === 'fulfilled') {
-        const { count } = extractData(shopsRes.value)
-        totalShops = count
-        if (import.meta.env.DEV) console.log(`🏪 Shops: ${totalShops}`)
-      }
-
-      // ── Products ──
-      if (productsRes.status === 'fulfilled') {
-        const { count } = extractData(productsRes.value)
-        totalProducts = count
-        if (import.meta.env.DEV) console.log(`📦 Products: ${totalProducts}`)
-      }
-
-      setData({
-        stats: { totalUsers, totalOrders, totalShops, totalProducts, totalRevenue, pendingOrders, activeVendors },
-        recentOrders
-      })
-
-      if (import.meta.env.DEV) console.log('✅ Dashboard chargé', { totalUsers, totalOrders, totalShops, totalProducts, totalRevenue, pendingOrders })
-    } catch (err) {
-      console.error('❌ Erreur chargement dashboard:', err)
-      setError('Erreur lors du chargement des données')
-    } finally {
-      setLoading(false)
+    if (!forceRefresh && inFlightDashboardFetch && inFlightDashboardFetch.ownerId === accountId) {
+      return inFlightDashboardFetch.promise
     }
-  }, [data, isDataStale, setData, setLoading, setError])
 
-  // Rafraîchissement rapide (sans afficher le loading)
+    const requestOwnerId = accountId
+    let task!: Promise<void>
+    task = (async () => {
+      try {
+        setLoading(true)
+        setError(null)
+        const snapshot = await fetchDashboardSnapshot()
+        const currentUserId = useAuthStore.getState().user?.id
+        const currentAccountId = currentUserId == null ? null : String(currentUserId)
+        if (currentAccountId === requestOwnerId) {
+          setData(snapshot, requestOwnerId)
+        }
+      } catch (err) {
+        console.error('❌ Erreur chargement dashboard:', err)
+        setError('Erreur lors du chargement des données')
+      } finally {
+        setLoading(false)
+        if (inFlightDashboardFetch?.promise === task) {
+          inFlightDashboardFetch = null
+        }
+      }
+    })()
+
+    inFlightDashboardFetch = { ownerId: requestOwnerId, promise: task }
+    return task
+  }, [accountId, scopedData, isDataStale, setData, setLoading, setError])
+
+  // Rafraîchissement rapide (sans afficher le skeleton)
   const refreshStats = useCallback(async () => {
+    const requestOwnerId = accountId
     try {
-      if (import.meta.env.DEV) console.log('🔄 Refresh rapide...')
-
-      const [usersRes, ordersRes, pendingRes, shopsRes, productsRes] = await Promise.allSettled([
-        usersService.getAllUsers(1, 50),
-        ordersService.getAllOrdersAdmin({ page: 1 }),
-        ordersService.getAllOrdersAdmin({ page: 1, status: 'pending' as any }),
-        shopsService.getAllShopsAdmin({ page: 1 }),
-        productsService.getAllProductsAdmin({ page: 1 }),
-      ])
-
-      const newStats: any = {}
-
-      if (usersRes.status === 'fulfilled') {
-        const { list, count } = extractData(usersRes.value)
-        newStats.totalUsers = count
-        newStats.activeVendors = list.filter((u: any) => u.is_seller && u.is_active !== false).length
+      const snapshot = await fetchDashboardSnapshot()
+      const currentUserId = useAuthStore.getState().user?.id
+      const currentAccountId = currentUserId == null ? null : String(currentUserId)
+      if (currentAccountId === requestOwnerId) {
+        setData(snapshot, requestOwnerId)
       }
-      if (ordersRes.status === 'fulfilled') {
-        const { list, count } = extractData(ordersRes.value)
-        newStats.totalOrders = count
-        newStats.totalRevenue = list.reduce((s: number, o: any) => {
-          const amt = parseFloat(o.total_amount || '0')
-          return s + (isNaN(amt) ? 0 : amt)
-        }, 0)
-        if (list.length > 0) updateRecentOrders(list.slice(0, 10))
-      }
-      if (pendingRes.status === 'fulfilled') {
-        const { list, count } = extractData(pendingRes.value)
-        newStats.pendingOrders = count > 0 ? count : list.length
-      }
-      if (shopsRes.status === 'fulfilled') {
-        const { count } = extractData(shopsRes.value)
-        newStats.totalShops = count
-      }
-      if (productsRes.status === 'fulfilled') {
-        const { count } = extractData(productsRes.value)
-        newStats.totalProducts = count
-      }
-
-      updateStats(newStats)
-      if (import.meta.env.DEV) console.log('✅ Stats rafraîchies:', newStats)
     } catch (err) {
       console.error('❌ Erreur refresh stats:', err)
     }
-  }, [updateStats, updateRecentOrders])
+  }, [accountId, setData])
 
-  // Chargement auto au montage
+  // Chargement auto au montage ou au changement de compte
   useEffect(() => {
-    if (!data || isDataStale()) {
+    if (!scopedData || isDataStale(accountId)) {
       loadDashboardData()
     }
-  }, [])
+  }, [accountId])
 
   return {
-    data,
+    data: scopedData,
     loading,
     error,
     loadDashboardData,
     refreshStats,
     clearCache,
-    isDataStale: isDataStale()
+    isDataStale: isDataStale(accountId),
   }
 }

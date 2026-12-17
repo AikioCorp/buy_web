@@ -16,7 +16,7 @@ function login(role: 'admin' | 'super_admin', permissions: string[] = []) {
   useAuthStore.setState({ role, user: { id: 'admin', permissions } as any, isAuthenticated: true })
 }
 beforeEach(() => {
-  login('admin')
+  login('admin', ['analytics_view'])
   vi.spyOn(analyticsService, 'getAdminSummary').mockResolvedValue({ period: 'month', totals: {}, growth: {}, series: [], topShops: [], topProducts: [], recentOrders: [] } as any)
   vi.spyOn(analyticsService, 'getPostHogReport').mockResolvedValue(report)
 })
@@ -53,6 +53,13 @@ test('révocation masque immédiatement le bloc et les données', async () => {
   login('admin')
   rerender(<SuperAdminAnalyticsPage />)
   expect(screen.queryByText('Produit démo')).toBeNull()
+})
+test('un admin PostHog-only ne charge aucune donnée business', async () => {
+  login('admin', ['analytics_posthog_view'])
+  render(<SuperAdminAnalyticsPage />)
+  expect(await screen.findByText('Produit démo')).toBeTruthy()
+  expect(analyticsService.getAdminSummary).not.toHaveBeenCalled()
+  expect(screen.queryByRole('button', { name: 'Actualiser' })).toBeNull()
 })
 test('échec PostHog conserve les statistiques habituelles et permet de réessayer', async () => {
   login('super_admin')

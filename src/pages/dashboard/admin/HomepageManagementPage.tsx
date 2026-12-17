@@ -15,6 +15,7 @@ import {
 } from '../../../lib/api/homepageService'
 import { productsService, Product } from '../../../lib/api/productsService'
 import { useToast } from '../../../components/Toast'
+import { usePermissions } from '../../../hooks/usePermissions'
 
 // Couleurs prédéfinies (gradients Tailwind)
 const PRESET_GRADIENTS = [
@@ -94,6 +95,8 @@ const getGradientClass = (value?: string | null) =>
 
 export default function HomepageManagementPage() {
   const { showToast } = useToast()
+  const { hasPermission } = usePermissions()
+  const canEdit = hasPermission('homepage_edit')
   const [tab, setTab] = useState<'sliders' | 'banners' | 'featured'>('sliders')
   const [loading, setLoading] = useState(true)
   const [sliders, setSliders] = useState<HeroSlider[]>([])
@@ -117,11 +120,19 @@ export default function HomepageManagementPage() {
   const [confirmDelete, setConfirmDelete] = useState<{ type: string; id: number; name: string } | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  useEffect(() => { loadData() }, [])
+  useEffect(() => { loadData() }, [canEdit])
+
+  useEffect(() => {
+    if (!canEdit) {
+      setEditItem(null)
+      setSectionModal(null)
+      setConfirmDelete(null)
+    }
+  }, [canEdit])
 
   const loadData = async (force = false) => {
     // Cache simple: ne recharge que si force=true ou si les données sont vides
-    if (!force && sliders.length > 0 && banners.length > 0 && products.length > 0) {
+    if (!force && sliders.length > 0 && banners.length > 0 && (!canEdit || products.length > 0)) {
       return
     }
     
@@ -131,7 +142,9 @@ export default function HomepageManagementPage() {
         homepageService.getSliders(true),
         homepageService.getBanners(true),
         homepageService.getFeaturedProducts(undefined, true),
-        productsService.getProducts({ page: 1, page_size: 1000, light: true }), // Charge léger pour la recherche
+        canEdit
+          ? productsService.getProducts({ page: 1, page_size: 1000, light: true })
+          : Promise.resolve({ data: null }), // Charge léger pour la recherche uniquement si édition autorisée
         homepageService.getSections().catch(() => ({ data: null })),
       ])
       if (s.data) setSliders(s.data)
@@ -157,6 +170,7 @@ export default function HomepageManagementPage() {
   }
 
   const saveSlider = async (data: any) => {
+    if (!canEdit) return
     try {
       // Filtrer les champs internes avant envoi
       const { _type, ...cleanData } = data
@@ -186,6 +200,7 @@ export default function HomepageManagementPage() {
   }
 
   const saveBanner = async (data: any) => {
+    if (!canEdit) return
     try {
       // Filtrer les champs internes avant envoi
       const { _type, ...cleanData } = data
@@ -225,6 +240,7 @@ export default function HomepageManagementPage() {
   )
 
   const openCreateSectionModal = () => {
+    if (!canEdit) return
     setSectionModal({
       title: '',
       subtitle: '',
@@ -241,6 +257,7 @@ export default function HomepageManagementPage() {
   }
 
   const openEditSectionModal = (target: DynamicHomepageSection) => {
+    if (!canEdit) return
     setSectionModal({
       id: target.id,
       slug: target.slug,
@@ -260,7 +277,7 @@ export default function HomepageManagementPage() {
   }
 
   const saveDynamicSection = async () => {
-    if (!sectionModal) return
+    if (!canEdit || !sectionModal) return
     const trimmedTitle = sectionModal.title.trim()
     if (!trimmedTitle) {
       showToast('Le titre de la section est requis', 'warning')
@@ -320,7 +337,7 @@ export default function HomepageManagementPage() {
   }
 
   const toggleSectionActive = async (target: DynamicHomepageSection) => {
-    if (!target.id || target.id <= 0) return
+    if (!canEdit || !target.id || target.id <= 0) return
     const nextActive = !target.is_active
     setSections(prev => prev.map(item => (item.id === target.id ? { ...item, is_active: nextActive } : item)))
     try {
@@ -341,6 +358,7 @@ export default function HomepageManagementPage() {
   }
 
   const moveDynamicSection = async (targetId: number, direction: 'up' | 'down') => {
+    if (!canEdit) return
     const ordered = [...sortedSections]
     const currentIndex = ordered.findIndex(item => item.id === targetId)
     if (currentIndex === -1) return
@@ -384,7 +402,7 @@ export default function HomepageManagementPage() {
   }
 
   const handleDelete = async () => {
-    if (!confirmDelete) return
+    if (!canEdit || !confirmDelete) return
     
     try {
       if (confirmDelete.type === 'slider') {
@@ -421,6 +439,7 @@ export default function HomepageManagementPage() {
 
   // Upload d'image (silencieux, sans rechargement de page)
   const handleImageUpload = async (file: File) => {
+    if (!canEdit) return
     if (!editItem || !editItem.id) {
       showToast('Sauvegardez d\'abord l\'élément avant d\'uploader une image', 'warning')
       return
@@ -481,6 +500,7 @@ export default function HomepageManagementPage() {
   }
 
   const addFeatured = async (productId: number) => {
+    if (!canEdit) return
     if (addingProductIdsRef.current.has(productId)) {
       return
     }
@@ -559,6 +579,7 @@ export default function HomepageManagementPage() {
   }
 
   const removeFeatured = async (id: number) => {
+    if (!canEdit) return
     try {
       const res = await homepageService.removeFeaturedProduct(id)
       if (res.error) {
@@ -580,6 +601,7 @@ export default function HomepageManagementPage() {
   }
 
   const moveFeatured = async (id: number, direction: 'up' | 'down') => {
+    if (!canEdit) return
     const sectionItems = featured
       .filter(f => f.section === section)
       .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
@@ -650,10 +672,12 @@ export default function HomepageManagementPage() {
         <div className="space-y-4">
           <div className="flex justify-between">
             <h2 className="text-lg font-semibold">Sliders du Carousel</h2>
-            <button onClick={() => setEditItem({ title: '', subtitle: '', bg_color: 'from-purple-600 to-pink-600', image_url: '', cta_text: 'Découvrir', cta_link: '/shops', position: sliders.length + 1, is_active: true, _type: 'slider' })}
-              className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700">
-              <Plus size={18} />Ajouter
-            </button>
+            {canEdit && (
+              <button onClick={() => setEditItem({ title: '', subtitle: '', bg_color: 'from-purple-600 to-pink-600', image_url: '', cta_text: 'Découvrir', cta_link: '/shops', position: sliders.length + 1, is_active: true, _type: 'slider' })}
+                className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700">
+                <Plus size={18} />Ajouter
+              </button>
+            )}
           </div>
           {sliders.map(s => (
             <div key={s.id} className={`bg-white rounded-xl border p-4 flex gap-4 ${!s.is_active ? 'opacity-50' : ''}`}>
@@ -668,14 +692,17 @@ export default function HomepageManagementPage() {
                   {s.cta_text}
                 </span>
               </div>
-              <div className="flex gap-2">
-                <button onClick={async () => {
-                  await homepageService.updateSlider(s.id!, { is_active: !s.is_active })
-                  setSliders(prev => prev.map(sl => sl.id === s.id ? { ...sl, is_active: !sl.is_active } : sl))
-                }} className="p-2 rounded bg-gray-100">{s.is_active ? <Eye size={18} /> : <EyeOff size={18} />}</button>
-                <button onClick={() => setEditItem({ ...s, _type: 'slider' })} className="p-2 rounded bg-blue-100 text-blue-600"><Edit2 size={18} /></button>
-                <button onClick={() => setConfirmDelete({ type: 'slider', id: s.id!, name: s.title })} className="p-2 rounded bg-red-100 text-red-600"><Trash2 size={18} /></button>
-              </div>
+              {canEdit && (
+                <div className="flex gap-2">
+                  <button onClick={async () => {
+                    if (!canEdit) return
+                    await homepageService.updateSlider(s.id!, { is_active: !s.is_active })
+                    setSliders(prev => prev.map(sl => sl.id === s.id ? { ...sl, is_active: !sl.is_active } : sl))
+                  }} className="p-2 rounded bg-gray-100">{s.is_active ? <Eye size={18} /> : <EyeOff size={18} />}</button>
+                  <button onClick={() => setEditItem({ ...s, _type: 'slider' })} className="p-2 rounded bg-blue-100 text-blue-600"><Edit2 size={18} /></button>
+                  <button onClick={() => setConfirmDelete({ type: 'slider', id: s.id!, name: s.title })} className="p-2 rounded bg-red-100 text-red-600"><Trash2 size={18} /></button>
+                </div>
+              )}
             </div>
           ))}
         </div>
@@ -686,10 +713,12 @@ export default function HomepageManagementPage() {
         <div className="space-y-4">
           <div className="flex justify-between">
             <h2 className="text-lg font-semibold">Bannières Promo (3 recommandées)</h2>
-            <button onClick={() => setEditItem({ title: '', subtitle: '', discount: '-20%', bg_color: 'from-blue-600 to-indigo-700', image_url: '', link: '/', position: banners.length + 1, is_active: true, _type: 'banner' })}
-              className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700">
-              <Plus size={18} />Ajouter
-            </button>
+            {canEdit && (
+              <button onClick={() => setEditItem({ title: '', subtitle: '', discount: '-20%', bg_color: 'from-blue-600 to-indigo-700', image_url: '', link: '/', position: banners.length + 1, is_active: true, _type: 'banner' })}
+                className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700">
+                <Plus size={18} />Ajouter
+              </button>
+            )}
           </div>
           <div className="grid md:grid-cols-3 gap-4">
             {banners.map(b => (
@@ -702,14 +731,17 @@ export default function HomepageManagementPage() {
                       <p className="text-sm text-gray-600">{b.subtitle}</p>
                       {b.discount && <span className="text-red-600 font-bold">{b.discount}</span>}
                     </div>
-                    <div className="flex gap-1">
-                      <button onClick={async () => {
-                      await homepageService.updateBanner(b.id!, { is_active: !b.is_active })
-                      setBanners(prev => prev.map(bn => bn.id === b.id ? { ...bn, is_active: !bn.is_active } : bn))
-                    }} className="p-1.5 rounded bg-gray-100">{b.is_active ? <Eye size={16} /> : <EyeOff size={16} />}</button>
-                      <button onClick={() => setEditItem({ ...b, _type: 'banner' })} className="p-1.5 rounded bg-blue-100 text-blue-600"><Edit2 size={16} /></button>
-                      <button onClick={() => setConfirmDelete({ type: 'banner', id: b.id!, name: b.title })} className="p-1.5 rounded bg-red-100 text-red-600"><Trash2 size={16} /></button>
-                    </div>
+                    {canEdit && (
+                      <div className="flex gap-1">
+                        <button onClick={async () => {
+                        if (!canEdit) return
+                        await homepageService.updateBanner(b.id!, { is_active: !b.is_active })
+                        setBanners(prev => prev.map(bn => bn.id === b.id ? { ...bn, is_active: !bn.is_active } : bn))
+                      }} className="p-1.5 rounded bg-gray-100">{b.is_active ? <Eye size={16} /> : <EyeOff size={16} />}</button>
+                        <button onClick={() => setEditItem({ ...b, _type: 'banner' })} className="p-1.5 rounded bg-blue-100 text-blue-600"><Edit2 size={16} /></button>
+                        <button onClick={() => setConfirmDelete({ type: 'banner', id: b.id!, name: b.title })} className="p-1.5 rounded bg-red-100 text-red-600"><Trash2 size={16} /></button>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -791,14 +823,16 @@ export default function HomepageManagementPage() {
               })}
             </div>
 
-            <button
-              type="button"
-              onClick={openCreateSectionModal}
-              className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-lg font-medium hover:bg-emerald-700 shadow-sm transition-colors"
-            >
-              <Plus size={18} />
-              Nouvelle section
-            </button>
+            {canEdit && (
+              <button
+                type="button"
+                onClick={openCreateSectionModal}
+                className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-lg font-medium hover:bg-emerald-700 shadow-sm transition-colors"
+              >
+                <Plus size={18} />
+                Nouvelle section
+              </button>
+            )}
           </div>
 
           {/* Barre d'actions rapides de la section sélectionnée */}
@@ -857,65 +891,67 @@ export default function HomepageManagementPage() {
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <button
-                  type="button"
-                  disabled={!canMutateSelectedSection || activeSectionIndex <= 0 || reorderingSections}
-                  onClick={() => currentSectionObj.id && moveDynamicSection(currentSectionObj.id, 'up')}
-                  className="p-2 rounded-lg bg-gray-100 text-gray-700 hover:bg-gray-200 disabled:opacity-40 disabled:cursor-not-allowed"
-                  title="Monter la section"
-                  aria-label="Monter la section"
-                >
-                  <ArrowLeft size={16} />
-                </button>
-                <button
-                  type="button"
-                  disabled={!canMutateSelectedSection || activeSectionIndex >= sortedSections.length - 1 || reorderingSections}
-                  onClick={() => currentSectionObj.id && moveDynamicSection(currentSectionObj.id, 'down')}
-                  className="p-2 rounded-lg bg-gray-100 text-gray-700 hover:bg-gray-200 disabled:opacity-40 disabled:cursor-not-allowed"
-                  title="Descendre la section"
-                  aria-label="Descendre la section"
-                >
-                  <ArrowRight size={16} />
-                </button>
-                <button
-                  type="button"
-                  disabled={!canMutateSelectedSection}
-                  onClick={() => toggleSectionActive(currentSectionObj)}
-                  className="px-3 py-1.5 rounded-lg bg-gray-100 text-gray-700 hover:bg-gray-200 text-xs font-medium flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
-                  title={currentSectionObj.is_active ? 'Désactiver la section' : 'Activer la section'}
-                >
-                  {currentSectionObj.is_active ? <EyeOff size={15} /> : <Eye size={15} />}
-                  {currentSectionObj.is_active ? 'Désactiver' : 'Activer'}
-                </button>
-                <button
-                  type="button"
-                  disabled={!canMutateSelectedSection}
-                  onClick={() => openEditSectionModal(currentSectionObj)}
-                  className="px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 text-xs font-medium flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
-                >
-                  <Edit2 size={15} />
-                  Modifier
-                </button>
-                {!currentSectionObj.is_system && (
+              {canEdit && (
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    disabled={!canMutateSelectedSection || activeSectionIndex <= 0 || reorderingSections}
+                    onClick={() => currentSectionObj.id && moveDynamicSection(currentSectionObj.id, 'up')}
+                    className="p-2 rounded-lg bg-gray-100 text-gray-700 hover:bg-gray-200 disabled:opacity-40 disabled:cursor-not-allowed"
+                    title="Monter la section"
+                    aria-label="Monter la section"
+                  >
+                    <ArrowLeft size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!canMutateSelectedSection || activeSectionIndex >= sortedSections.length - 1 || reorderingSections}
+                    onClick={() => currentSectionObj.id && moveDynamicSection(currentSectionObj.id, 'down')}
+                    className="p-2 rounded-lg bg-gray-100 text-gray-700 hover:bg-gray-200 disabled:opacity-40 disabled:cursor-not-allowed"
+                    title="Descendre la section"
+                    aria-label="Descendre la section"
+                  >
+                    <ArrowRight size={16} />
+                  </button>
                   <button
                     type="button"
                     disabled={!canMutateSelectedSection}
-                    onClick={() =>
-                      currentSectionObj.id &&
-                      setConfirmDelete({
-                        type: 'section',
-                        id: currentSectionObj.id,
-                        name: currentSectionObj.title,
-                      })
-                    }
-                    className="px-3 py-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 text-xs font-medium flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
+                    onClick={() => toggleSectionActive(currentSectionObj)}
+                    className="px-3 py-1.5 rounded-lg bg-gray-100 text-gray-700 hover:bg-gray-200 text-xs font-medium flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
+                    title={currentSectionObj.is_active ? 'Désactiver la section' : 'Activer la section'}
                   >
-                    <Trash2 size={15} />
-                    Supprimer
+                    {currentSectionObj.is_active ? <EyeOff size={15} /> : <Eye size={15} />}
+                    {currentSectionObj.is_active ? 'Désactiver' : 'Activer'}
                   </button>
-                )}
-              </div>
+                  <button
+                    type="button"
+                    disabled={!canMutateSelectedSection}
+                    onClick={() => openEditSectionModal(currentSectionObj)}
+                    className="px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 text-xs font-medium flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    <Edit2 size={15} />
+                    Modifier
+                  </button>
+                  {!currentSectionObj.is_system && (
+                    <button
+                      type="button"
+                      disabled={!canMutateSelectedSection}
+                      onClick={() =>
+                        currentSectionObj.id &&
+                        setConfirmDelete({
+                          type: 'section',
+                          id: currentSectionObj.id,
+                          name: currentSectionObj.title,
+                        })
+                      }
+                      className="px-3 py-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 text-xs font-medium flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      <Trash2 size={15} />
+                      Supprimer
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           )}
           
@@ -956,27 +992,29 @@ export default function HomepageManagementPage() {
                       return (
                         <div key={f.id} className="group relative flex items-center gap-3 p-3 bg-gradient-to-r from-gray-50 to-white rounded-xl border border-gray-200 hover:border-emerald-300 hover:shadow-md transition-all">
                           {/* Ordre */}
-                          <div className="flex flex-col items-center gap-0.5">
-                            <button
-                              type="button"
-                              disabled={index === 0 || reorderingSection}
-                              onClick={() => moveFeatured(f.id!, 'up')}
-                              className="p-1 rounded hover:bg-gray-200 text-gray-500 disabled:opacity-30 disabled:cursor-not-allowed"
-                              title="Monter"
-                            >
-                              <ChevronUp size={15} />
-                            </button>
-                            <span className="text-[11px] font-semibold text-gray-400">{index + 1}</span>
-                            <button
-                              type="button"
-                              disabled={index === sectionFeatured.length - 1 || reorderingSection}
-                              onClick={() => moveFeatured(f.id!, 'down')}
-                              className="p-1 rounded hover:bg-gray-200 text-gray-500 disabled:opacity-30 disabled:cursor-not-allowed"
-                              title="Descendre"
-                            >
-                              <ChevronDown size={15} />
-                            </button>
-                          </div>
+                          {canEdit && (
+                            <div className="flex flex-col items-center gap-0.5">
+                              <button
+                                type="button"
+                                disabled={index === 0 || reorderingSection}
+                                onClick={() => moveFeatured(f.id!, 'up')}
+                                className="p-1 rounded hover:bg-gray-200 text-gray-500 disabled:opacity-30 disabled:cursor-not-allowed"
+                                title="Monter"
+                              >
+                                <ChevronUp size={15} />
+                              </button>
+                              <span className="text-[11px] font-semibold text-gray-400">{index + 1}</span>
+                              <button
+                                type="button"
+                                disabled={index === sectionFeatured.length - 1 || reorderingSection}
+                                onClick={() => moveFeatured(f.id!, 'down')}
+                                className="p-1 rounded hover:bg-gray-200 text-gray-500 disabled:opacity-30 disabled:cursor-not-allowed"
+                                title="Descendre"
+                              >
+                                <ChevronDown size={15} />
+                              </button>
+                            </div>
+                          )}
 
                           {/* Image produit */}
                           {imageUrl ? (
@@ -994,13 +1032,15 @@ export default function HomepageManagementPage() {
                           </div>
                           
                           {/* Bouton supprimer */}
-                          <button 
-                            onClick={() => removeFeatured(f.id!)} 
-                            className="p-2 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 transition-all"
-                            title="Retirer"
-                          >
-                            <Trash2 size={18} />
-                          </button>
+                          {canEdit && (
+                            <button
+                              onClick={() => removeFeatured(f.id!)}
+                              className="p-2 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 transition-all"
+                              title="Retirer"
+                            >
+                              <Trash2 size={18} />
+                            </button>
+                          )}
                         </div>
                       )
                     })
@@ -1010,6 +1050,7 @@ export default function HomepageManagementPage() {
             </div>
 
             {/* Add Products */}
+            {canEdit && (
             <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
               <div className="bg-gradient-to-r from-blue-50 to-indigo-50 px-5 py-4 border-b border-gray-200">
                 <h3 className="font-bold text-gray-900 flex items-center gap-2">
@@ -1080,13 +1121,14 @@ export default function HomepageManagementPage() {
                 </div>
               </div>
             </div>
+            )}
           </div>
         </div>
         )
       })()}
 
       {/* EDIT MODAL */}
-      {editItem && (
+      {canEdit && editItem && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
             <div className="p-6">
@@ -1287,7 +1329,7 @@ export default function HomepageManagementPage() {
       )}
 
       {/* MODAL CRÉER / MODIFIER UNE SECTION DYNAMIQUE */}
-      {sectionModal && (
+      {canEdit && sectionModal && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-2xl w-full max-w-xl max-h-[90vh] overflow-y-auto shadow-2xl">
             <div className="p-6">
@@ -1599,7 +1641,7 @@ export default function HomepageManagementPage() {
       )}
 
       {/* MODAL DE CONFIRMATION DE SUPPRESSION */}
-      {confirmDelete && (
+      {canEdit && confirmDelete && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-2xl w-full max-w-md p-6">
             <h2 className="text-xl font-bold mb-3 text-gray-900">Confirmer la suppression</h2>

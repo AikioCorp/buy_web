@@ -23,7 +23,7 @@ import {
   shiftHexColor,
 } from '../lib/api/homepageService'
 import { flashSalesService, ActiveFlashSale } from '../lib/api/flashSalesService'
-import { newsletterService } from '../lib/api/newsletterService'
+import { NewsletterSubscribeForm } from '../components/NewsletterSubscribeForm'
 import { useCartStore } from '../store/cartStore'
 import { useFavoritesStore } from '../store/favoritesStore'
 import { useToast } from '../components/Toast'
@@ -298,50 +298,6 @@ export function HomePage() {
   const [apiProducts, setApiProducts] = useState<any[]>([])
   const [productsLoading, setProductsLoading] = useState(true)
   const [hoveredProduct, setHoveredProduct] = useState<number | null>(null)
-  const [newsletterEmail, setNewsletterEmail] = useState('')
-  const [newsletterLoading, setNewsletterLoading] = useState(false)
-  const [newsletterFeedback, setNewsletterFeedback] = useState<{
-    type: 'success' | 'info' | 'error'
-    text: string
-  } | null>(null)
-
-  const handleNewsletterSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    const trimmed = newsletterEmail.trim()
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-    if (!trimmed || !emailRegex.test(trimmed)) {
-      setNewsletterFeedback({
-        type: 'error',
-        text: 'Veuillez saisir une adresse email valide.',
-      })
-      return
-    }
-
-    try {
-      setNewsletterLoading(true)
-      setNewsletterFeedback(null)
-      const res = await newsletterService.subscribe(trimmed, 'homepage')
-      if (res.alreadySubscribed || res.already_subscribed) {
-        setNewsletterFeedback({
-          type: 'info',
-          text: res.message || 'Cette adresse email est déjà inscrite à notre newsletter.',
-        })
-      } else {
-        setNewsletterFeedback({
-          type: 'success',
-          text: res.message || 'Merci ! Votre inscription à la newsletter est confirmée.',
-        })
-        setNewsletterEmail('')
-      }
-    } catch (err: any) {
-      setNewsletterFeedback({
-        type: 'error',
-        text: err?.message || "Impossible d'enregistrer votre inscription pour le moment.",
-      })
-    } finally {
-      setNewsletterLoading(false)
-    }
-  }
   const [currentBanner, setCurrentBanner] = useState(0)
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
   const [dynamicCategories, setDynamicCategories] = useState<DynamicCategory[]>([])
@@ -2965,41 +2921,7 @@ export function HomePage() {
             <p className={`${IS_CHRISTMAS_THEME ? 'text-white/90' : 'text-green-100'} mb-6`}>
               Recevez nos offres exclusives et nouveautés en avant-première
             </p>
-            <form onSubmit={handleNewsletterSubmit} noValidate className="flex flex-col sm:flex-row gap-3 max-w-lg mx-auto">
-              <input
-                type="email"
-                value={newsletterEmail}
-                onChange={(e) => {
-                  setNewsletterEmail(e.target.value)
-                  if (newsletterFeedback) setNewsletterFeedback(null)
-                }}
-                disabled={newsletterLoading}
-                placeholder="Votre adresse email"
-                aria-label="Adresse email pour la newsletter"
-                className="flex-1 px-5 py-3 rounded-full bg-white text-gray-900 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-yellow-400 disabled:opacity-70"
-              />
-              <button
-                type="submit"
-                disabled={newsletterLoading}
-                className="px-8 py-3 bg-yellow-400 text-green-900 rounded-full font-bold hover:bg-yellow-300 transition-colors disabled:opacity-70"
-              >
-                {newsletterLoading ? 'Inscription...' : "S'inscrire"}
-              </button>
-            </form>
-            {newsletterFeedback && (
-              <p
-                role="status"
-                className={`mt-3 text-sm font-medium ${
-                  newsletterFeedback.type === 'error'
-                    ? 'text-red-100 bg-red-900/40 inline-block px-4 py-1.5 rounded-full'
-                    : newsletterFeedback.type === 'info'
-                      ? 'text-yellow-100 bg-black/20 inline-block px-4 py-1.5 rounded-full'
-                      : 'text-white bg-black/20 inline-block px-4 py-1.5 rounded-full'
-                }`}
-              >
-                {newsletterFeedback.text}
-              </p>
-            )}
+            <NewsletterSubscribeForm source="homepage" variant="homepage" />
             <p className="text-green-200 text-sm mt-4">🎁 -10% sur votre première commande</p>
           </div>
         </div>

@@ -23,7 +23,7 @@ const getShopName = (review: any): string | undefined => {
 
 const AdminReviewsPage: React.FC = () => {
   const { showToast } = useToast()
-  const { canViewModeration, canManageModeration, canViewReviews, canModerateReviews, isSuperAdmin } = usePermissions()
+  const { canViewReviews, canModerateReviews, isSuperAdmin, hasPermission } = usePermissions()
   const [reviews, setReviews] = useState<Review[]>([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -33,8 +33,8 @@ const AdminReviewsPage: React.FC = () => {
   const [selectedReview, setSelectedReview] = useState<Review | null>(null)
   const [isViewModalOpen, setIsViewModalOpen] = useState(false)
 
-  const hasAccess = isSuperAdmin || canViewModeration() || canViewReviews()
-  const canModerate = isSuperAdmin || canManageModeration() || canModerateReviews()
+  const hasAccess = isSuperAdmin || canViewReviews()
+  const canModerate = isSuperAdmin || canModerateReviews()
 
   const loadReviews = async (silent = false) => {
     try {
@@ -114,7 +114,7 @@ const AdminReviewsPage: React.FC = () => {
   }
 
   const handleDelete = async (review: Review) => {
-    if (!canModerate) {
+    if (!hasPermission('reviews_delete')) {
       showToast('Permission insuffisante', 'error')
       return
     }
@@ -371,7 +371,7 @@ const AdminReviewsPage: React.FC = () => {
                       
                       {/* Actions */}
                       <div className="flex items-center gap-2">
-                        {review.status === 'pending' && (
+                        {canModerate && review.status === 'pending' && (
                           <>
                             <button
                               onClick={() => handleApprove(review)}
@@ -395,12 +395,14 @@ const AdminReviewsPage: React.FC = () => {
                         >
                           <Eye size={18} className="text-gray-500" />
                         </button>
-                        <button
-                          onClick={() => handleDelete(review)}
-                          className="p-2 hover:bg-red-50 text-gray-500 hover:text-red-600 rounded-lg transition-colors"
-                        >
-                          <Trash2 size={18} />
-                        </button>
+                        {hasPermission('reviews_delete') && (
+                          <button
+                            onClick={() => handleDelete(review)}
+                            className="p-2 hover:bg-red-50 text-gray-500 hover:text-red-600 rounded-lg transition-colors"
+                          >
+                            <Trash2 size={18} />
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>

@@ -8,6 +8,7 @@ import { moderationService, Report } from '../../../lib/api/moderationService'
 import { shopsService } from '../../../lib/api/shopsService'
 import { productsService } from '../../../lib/api/productsService'
 import { useToast } from '../../../components/Toast'
+import { usePermissions } from '../../../hooks/usePermissions'
 
 interface ModerationItem {
   id: number
@@ -23,6 +24,10 @@ interface ModerationItem {
 
 export default function AdminModerationPage() {
   const { showToast } = useToast()
+  const { hasPermission } = usePermissions()
+  const canManage = hasPermission('moderation_manage')
+  const canViewShops = hasPermission('shops_view')
+  const canViewProducts = hasPermission('products_view')
   const [items, setItems] = useState<ModerationItem[]>([])
   const [loading, setLoading] = useState(true)
   const [typeFilter, setTypeFilter] = useState('all')
@@ -61,52 +66,56 @@ export default function AdminModerationPage() {
       }
 
       // Fallback: Load pending shops as moderation items
-      try {
-        const shopsRes = await shopsService.getAllShopsAdmin({ page: 1 })
-        if (shopsRes.data?.results) {
-          shopsRes.data.results
-            .filter((shop: any) => shop.status === 'pending' || !shop.is_active)
-            .forEach((shop: any) => {
-              moderationItems.push({
-                id: shop.id + 10000,
-                type: 'shop',
-                title: shop.name,
-                description: `Nouvelle boutique en attente de validation`,
-                reportedBy: 'Système',
-                reason: 'Nouvelle boutique',
-                status: 'pending',
-                date: shop.created_at || new Date().toISOString(),
-                priority: 'medium'
+      if (canViewShops) {
+        try {
+          const shopsRes = await shopsService.getAllShopsAdmin({ page: 1 })
+          if (shopsRes.data?.results) {
+            shopsRes.data.results
+              .filter((shop: any) => shop.status === 'pending' || !shop.is_active)
+              .forEach((shop: any) => {
+                moderationItems.push({
+                  id: shop.id + 10000,
+                  type: 'shop',
+                  title: shop.name,
+                  description: `Nouvelle boutique en attente de validation`,
+                  reportedBy: 'Système',
+                  reason: 'Nouvelle boutique',
+                  status: 'pending',
+                  date: shop.created_at || new Date().toISOString(),
+                  priority: 'medium'
+                })
               })
-            })
+          }
+        } catch {
+          // Ignore errors
         }
-      } catch {
-        // Ignore errors
       }
 
       // Fallback: Load inactive products
-      try {
-        const productsRes = await productsService.getAllProductsAdmin({ page: 1 })
-        if (productsRes.data?.results) {
-          productsRes.data.results
-            .filter((product: any) => !product.is_active)
-            .slice(0, 5)
-            .forEach((product: any) => {
-              moderationItems.push({
-                id: product.id + 20000,
-                type: 'product',
-                title: product.name,
-                description: `Produit désactivé`,
-                reportedBy: 'Système',
-                reason: 'Produit inactif',
-                status: 'pending',
-                date: product.created_at || new Date().toISOString(),
-                priority: 'low'
+      if (canViewProducts) {
+        try {
+          const productsRes = await productsService.getAllProductsAdmin({ page: 1 })
+          if (productsRes.data?.results) {
+            productsRes.data.results
+              .filter((product: any) => !product.is_active)
+              .slice(0, 5)
+              .forEach((product: any) => {
+                moderationItems.push({
+                  id: product.id + 20000,
+                  type: 'product',
+                  title: product.name,
+                  description: `Produit désactivé`,
+                  reportedBy: 'Système',
+                  reason: 'Produit inactif',
+                  status: 'pending',
+                  date: product.created_at || new Date().toISOString(),
+                  priority: 'low'
+                })
               })
-            })
+          }
+        } catch {
+          // Ignore errors
         }
-      } catch {
-        // Ignore errors
       }
 
       setItems(moderationItems)
@@ -163,6 +172,7 @@ export default function AdminModerationPage() {
   }
 
   const handleApprove = async (id: number) => {
+    if (!canManage) return
     try {
       // Try API first
       if (id < 10000) {
@@ -182,6 +192,7 @@ export default function AdminModerationPage() {
   }
 
   const handleReject = async (id: number) => {
+    if (!canManage) return
     try {
       // Try API first
       if (id < 10000) {
@@ -352,22 +363,28 @@ export default function AdminModerationPage() {
                   </div>
                   <div className="flex items-center gap-2">
                     {item.status === 'pending' ? (
-                      <>
-                        <button 
-                          onClick={() => handleApprove(item.id)}
-                          className="flex items-center gap-1 px-3 py-1.5 bg-green-100 text-green-700 rounded-lg hover:bg-green-200 transition-colors text-sm font-medium"
-                        >
-                          <CheckCircle className="w-4 h-4" />
-                          Approuver
-                        </button>
-                        <button 
-                          onClick={() => handleReject(item.id)}
-                          className="flex items-center gap-1 px-3 py-1.5 bg-red-100 text-red-700 rounded-lg hover:bg-red-200 transition-colors text-sm font-medium"
-                        >
-                          <XCircle className="w-4 h-4" />
-                          Rejeter
-                        </button>
-                      </>
+                      canManage ? (
+                        <>
+                          <button
+                            onClick={() => handleApprove(item.id)}
+                            className="flex items-center gap-1 px-3 py-1.5 bg-green-100 text-green-700 rounded-lg hover:bg-green-200 transition-colors text-sm font-medium"
+                          >
+                            <CheckCircle className="w-4 h-4" />
+                            Approuver
+                          </button>
+                          <button
+                            onClick={() => handleReject(item.id)}
+                            className="flex items-center gap-1 px-3 py-1.5 bg-red-100 text-red-700 rounded-lg hover:bg-red-200 transition-colors text-sm font-medium"
+                          >
+                            <XCircle className="w-4 h-4" />
+                            Rejeter
+                          </button>
+                        </>
+                      ) : (
+                        <span className="px-3 py-1.5 rounded-lg text-sm font-medium bg-yellow-100 text-yellow-700">
+                          En attente
+                        </span>
+                      )
                     ) : (
                       <span className={`px-3 py-1.5 rounded-lg text-sm font-medium ${
                         item.status === 'approved' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'

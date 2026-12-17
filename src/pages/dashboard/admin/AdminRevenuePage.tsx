@@ -8,8 +8,11 @@ import { AdminPageHeader } from '../../../components/admin/AdminPageHeader'
 import { AdminKpiCard } from '../../../components/admin/AdminKpiCard'
 import { AdminFilterBar, AdminActiveFilterChip } from '../../../components/admin/AdminFilterBar'
 import { AdminSkeleton, AdminEmptyState } from '../../../components/admin/AdminSkeleton'
+import { usePermissions } from '../../../hooks/usePermissions'
 
 const AdminRevenuePage: React.FC = () => {
+  const { hasPermission } = usePermissions()
+  const canManage = hasPermission('revenue_manage')
   const [activeTab, setActiveTab] = useState<'overview' | 'shops'>('overview')
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -97,8 +100,14 @@ const AdminRevenuePage: React.FC = () => {
     }
   }
 
+  useEffect(() => {
+    if (!canManage) {
+      setActionModal(null)
+    }
+  }, [canManage])
+
   const handleAction = async () => {
-    if (!actionModal) return
+    if (!canManage || !actionModal) return
     try {
       setActionLoading(true)
       await vendorService.updateWithdrawalStatus(
@@ -319,7 +328,7 @@ const AdminRevenuePage: React.FC = () => {
                               )}
                               <div className="mt-1">{getStatusBadge(w.status)}</div>
                             </div>
-                            {w.status === 'pending' && (
+                            {canManage && w.status === 'pending' && (
                               <div className="flex gap-2">
                                 <button
                                   type="button"
@@ -415,7 +424,7 @@ const AdminRevenuePage: React.FC = () => {
       )}
 
       {/* Action Modal */}
-      {actionModal && (
+      {canManage && actionModal && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-md">
             <div className="p-6 border-b border-gray-200">

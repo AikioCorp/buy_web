@@ -12,6 +12,7 @@ interface DashboardStats {
 }
 
 interface DashboardData {
+  ownerId?: string | null
   stats: DashboardStats
   recentOrders: any[]
   lastUpdated: number
@@ -24,13 +25,13 @@ interface DashboardStore {
   error: string | null
   
   // Actions
-  setData: (data: Partial<DashboardData>) => void
+  setData: (data: Partial<DashboardData>, ownerId?: string | null) => void
   setLoading: (loading: boolean) => void
   setError: (error: string | null) => void
   clearCache: () => void
-  isDataStale: () => boolean
-  updateStats: (stats: Partial<DashboardStats>) => void
-  updateRecentOrders: (orders: any[]) => void
+  isDataStale: (ownerId?: string | null) => boolean
+  updateStats: (stats: Partial<DashboardStats>, ownerId?: string | null) => void
+  updateRecentOrders: (orders: any[], ownerId?: string | null) => void
 }
 
 const CACHE_DURATION = 5 * 60 * 1000 // 5 minutes
@@ -42,8 +43,9 @@ export const useDashboardStore = create<DashboardStore>()(
       loading: false,
       error: null,
 
-      setData: (newData) => set((state) => ({
+      setData: (newData, ownerId = null) => set((state) => ({
         data: {
+          ownerId: ownerId ?? newData.ownerId ?? state.data?.ownerId ?? null,
           stats: newData.stats || state.data?.stats || {
             totalUsers: 0,
             totalOrders: 0,
@@ -63,19 +65,45 @@ export const useDashboardStore = create<DashboardStore>()(
 
       setError: (error) => set({ error }),
 
-      clearCache: () => set({ data: null, error: null }),
+      clearCache: () => {
+        set({ data: null, error: null, loading: false })
+        if (typeof localStorage !== 'undefined') {
+          localStorage.removeItem('dashboard-cache')
+        }
+      },
 
-      isDataStale: () => {
+      isDataStale: (ownerId) => {
         const { data } = get()
         if (!data) return true
+        if (ownerId && data.ownerId !== ownerId) return true
         return Date.now() - data.lastUpdated > CACHE_DURATION
       },
 
-      updateStats: (newStats) => set((state) => {
-        if (!state.data) return state
+      updateStats: (newStats, ownerId) => set((state) => {
+        if (!state.data) {
+          return {
+            data: {
+              ownerId: ownerId ?? null,
+              stats: {
+                totalUsers: 0,
+                totalOrders: 0,
+                totalShops: 0,
+                totalProducts: 0,
+                totalRevenue: 0,
+                pendingOrders: 0,
+                activeVendors: 0,
+                ...newStats
+              },
+              recentOrders: [],
+              lastUpdated: Date.now(),
+              isStale: false
+            }
+          }
+        }
         return {
           data: {
             ...state.data,
+            ownerId: ownerId ?? state.data.ownerId ?? null,
             stats: { ...state.data.stats, ...newStats },
             lastUpdated: Date.now(),
             isStale: false
@@ -83,11 +111,12 @@ export const useDashboardStore = create<DashboardStore>()(
         }
       }),
 
-      updateRecentOrders: (orders) => set((state) => {
+      updateRecentOrders: (orders, ownerId) => set((state) => {
         if (!state.data) return state
         return {
           data: {
             ...state.data,
+            ownerId: ownerId ?? state.data.ownerId ?? null,
             recentOrders: orders,
             lastUpdated: Date.now(),
             isStale: false

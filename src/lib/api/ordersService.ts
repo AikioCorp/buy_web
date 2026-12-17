@@ -347,6 +347,14 @@ export const ordersService = {
       const endpoint = `/api/orders/${queryParams.toString() ? `?${queryParams}` : ''}`;
       const response = await apiClient.get<OrdersListResponse | Order[]>(endpoint);
 
+      if (response.error) {
+        return {
+          data: undefined,
+          error: response.error,
+          status: response.status,
+        };
+      }
+
       // Gérer les deux formats de réponse
       if (Array.isArray(response.data)) {
         return {
@@ -356,16 +364,18 @@ export const ordersService = {
             previous: null,
             results: response.data
           },
+          error: undefined,
           status: response.status
         };
       }
-      return { data: response.data, status: response.status };
+      return { data: response.data, error: undefined, status: response.status };
     } catch (error: any) {
       if (import.meta.env.DEV) {
         console.error('Erreur getAllOrdersAdmin:', error);
       }
       return {
-        data: { count: 0, next: null, previous: null, results: [] },
+        data: undefined,
+        error: error?.message || 'Erreur lors du chargement des commandes',
         status: error.response?.status || 500
       };
     }
@@ -392,9 +402,12 @@ export const ordersService = {
   async getOrderAdmin(id: number) {
     try {
       const response = await apiClient.get<Order>(`/api/orders/${id}/`);
+      if (response.error) {
+        throw new Error(response.error);
+      }
       return { data: response.data, status: response.status };
     } catch (error: any) {
-      throw new Error(error.response?.data?.message || 'Erreur lors de la récupération de la commande');
+      throw new Error(error?.message || error.response?.data?.message || 'Erreur lors de la récupération de la commande');
     }
   },
 

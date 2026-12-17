@@ -9,6 +9,13 @@ interface UserInfoModalProps {
   user: UserData | null
   userShop: any
   loadingShop: boolean
+  canEdit?: boolean
+  canDelete?: boolean
+  canResetPassword?: boolean
+  canChangeStatus?: boolean
+  canSendNotifications?: boolean
+  canSendMessages?: boolean
+  canToggleStaff?: boolean
   onSave: (userId: string, data: Partial<UserData>) => Promise<void>
   onToggleActive: (user: UserData) => void
   onToggleSeller: (user: UserData) => void
@@ -25,6 +32,13 @@ export const UserInfoModal: React.FC<UserInfoModalProps> = ({
   user, 
   userShop, 
   loadingShop,
+  canEdit = false,
+  canDelete = false,
+  canResetPassword = false,
+  canChangeStatus = false,
+  canSendNotifications = false,
+  canSendMessages = false,
+  canToggleStaff = false,
   onSave,
   onToggleActive,
   onToggleSeller,
@@ -62,6 +76,7 @@ export const UserInfoModal: React.FC<UserInfoModalProps> = ({
   const displayPhone = getDisplayPhone(user.phone, user.email)
 
   const handleSave = async () => {
+    if (!canEdit) return
     try {
       setSaving(true)
       const payload: Partial<UserData> = { ...formData }
@@ -147,67 +162,85 @@ export const UserInfoModal: React.FC<UserInfoModalProps> = ({
         {/* Content */}
         <div className="p-6 space-y-6">
           {/* Quick Actions */}
+          {(canChangeStatus || canEdit || canToggleStaff || canResetPassword || canSendNotifications || canSendMessages || canDelete) && (
           <div>
             <h3 className="text-lg font-semibold text-gray-900 mb-4">Actions rapides</h3>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-              <button
-                onClick={() => handleAction(() => onToggleActive(user))}
-                className="flex flex-col items-center gap-2 p-4 bg-gradient-to-br from-indigo-50 to-indigo-100 hover:from-indigo-100 hover:to-indigo-200 rounded-xl transition-all"
-              >
-                {user.is_active ? <Ban size={24} className="text-indigo-600" /> : <CheckCircle size={24} className="text-indigo-600" />}
-                <span className="text-xs font-medium text-indigo-900">{user.is_active ? 'Désactiver' : 'Activer'}</span>
-              </button>
-              <button
-                onClick={() => handleAction(() => onToggleSeller(user))}
-                className="flex flex-col items-center gap-2 p-4 bg-gradient-to-br from-green-50 to-green-100 hover:from-green-100 hover:to-green-200 rounded-xl transition-all"
-              >
-                <Store size={24} className="text-green-600" />
-                <span className="text-xs font-medium text-green-900">{user.is_seller ? 'Retirer vendeur' : 'Rendre vendeur'}</span>
-              </button>
-              <button
-                onClick={() => handleAction(() => onToggleStaff(user))}
-                className="flex flex-col items-center gap-2 p-4 bg-gradient-to-br from-red-50 to-red-100 hover:from-red-100 hover:to-red-200 rounded-xl transition-all"
-              >
-                <Shield size={24} className="text-red-600" />
-                <span className="text-xs font-medium text-red-900">{user.is_staff ? 'Retirer admin' : 'Rendre admin'}</span>
-              </button>
-              <button
-                onClick={() => handleAction(() => onResetPassword(user))}
-                className="flex flex-col items-center gap-2 p-4 bg-gradient-to-br from-orange-50 to-orange-100 hover:from-orange-100 hover:to-orange-200 rounded-xl transition-all"
-              >
-                <Key size={24} className="text-orange-600" />
-                <span className="text-xs font-medium text-orange-900">Mot de passe</span>
-              </button>
-              <button
-                onClick={() => handleAction(() => onSendNotification(user))}
-                className="flex flex-col items-center gap-2 p-4 bg-gradient-to-br from-purple-50 to-purple-100 hover:from-purple-100 hover:to-purple-200 rounded-xl transition-all"
-              >
-                <Bell size={24} className="text-purple-600" />
-                <span className="text-xs font-medium text-purple-900">Notification</span>
-              </button>
-              <button
-                onClick={() => handleAction(() => onSendMessage(user))}
-                className="flex flex-col items-center gap-2 p-4 bg-gradient-to-br from-cyan-50 to-cyan-100 hover:from-cyan-100 hover:to-cyan-200 rounded-xl transition-all"
-              >
-                <MessageSquare size={24} className="text-cyan-600" />
-                <span className="text-xs font-medium text-cyan-900">Message</span>
-              </button>
-              <button
-                onClick={() => setIsEditing(!isEditing)}
-                className="flex flex-col items-center gap-2 p-4 bg-gradient-to-br from-blue-50 to-blue-100 hover:from-blue-100 hover:to-blue-200 rounded-xl transition-all"
-              >
-                <Edit2 size={24} className="text-blue-600" />
-                <span className="text-xs font-medium text-blue-900">Modifier</span>
-              </button>
-              <button
-                onClick={() => handleAction(() => onDelete(user))}
-                className="flex flex-col items-center gap-2 p-4 bg-gradient-to-br from-red-50 to-red-100 hover:from-red-100 hover:to-red-200 rounded-xl transition-all"
-              >
-                <Trash2 size={24} className="text-red-600" />
-                <span className="text-xs font-medium text-red-900">Supprimer</span>
-              </button>
+              {canChangeStatus && (
+                <button
+                  onClick={() => handleAction(() => onToggleActive(user))}
+                  className="flex flex-col items-center gap-2 p-4 bg-gradient-to-br from-indigo-50 to-indigo-100 hover:from-indigo-100 hover:to-indigo-200 rounded-xl transition-all"
+                >
+                  {user.is_active ? <Ban size={24} className="text-indigo-600" /> : <CheckCircle size={24} className="text-indigo-600" />}
+                  <span className="text-xs font-medium text-indigo-900">{user.is_active ? 'Désactiver' : 'Activer'}</span>
+                </button>
+              )}
+              {canEdit && (
+                <button
+                  onClick={() => handleAction(() => onToggleSeller(user))}
+                  className="flex flex-col items-center gap-2 p-4 bg-gradient-to-br from-green-50 to-green-100 hover:from-green-100 hover:to-green-200 rounded-xl transition-all"
+                >
+                  <Store size={24} className="text-green-600" />
+                  <span className="text-xs font-medium text-green-900">{user.is_seller ? 'Retirer vendeur' : 'Rendre vendeur'}</span>
+                </button>
+              )}
+              {canToggleStaff && (
+                <button
+                  onClick={() => handleAction(() => onToggleStaff(user))}
+                  className="flex flex-col items-center gap-2 p-4 bg-gradient-to-br from-red-50 to-red-100 hover:from-red-100 hover:to-red-200 rounded-xl transition-all"
+                >
+                  <Shield size={24} className="text-red-600" />
+                  <span className="text-xs font-medium text-red-900">{user.is_staff ? 'Retirer admin' : 'Rendre admin'}</span>
+                </button>
+              )}
+              {canResetPassword && (
+                <button
+                  onClick={() => handleAction(() => onResetPassword(user))}
+                  className="flex flex-col items-center gap-2 p-4 bg-gradient-to-br from-orange-50 to-orange-100 hover:from-orange-100 hover:to-orange-200 rounded-xl transition-all"
+                >
+                  <Key size={24} className="text-orange-600" />
+                  <span className="text-xs font-medium text-orange-900">Mot de passe</span>
+                </button>
+              )}
+              {canSendNotifications && (
+                <button
+                  onClick={() => handleAction(() => onSendNotification(user))}
+                  className="flex flex-col items-center gap-2 p-4 bg-gradient-to-br from-purple-50 to-purple-100 hover:from-purple-100 hover:to-purple-200 rounded-xl transition-all"
+                >
+                  <Bell size={24} className="text-purple-600" />
+                  <span className="text-xs font-medium text-purple-900">Notification</span>
+                </button>
+              )}
+              {canSendMessages && (
+                <button
+                  onClick={() => handleAction(() => onSendMessage(user))}
+                  className="flex flex-col items-center gap-2 p-4 bg-gradient-to-br from-cyan-50 to-cyan-100 hover:from-cyan-100 hover:to-cyan-200 rounded-xl transition-all"
+                >
+                  <MessageSquare size={24} className="text-cyan-600" />
+                  <span className="text-xs font-medium text-cyan-900">Message</span>
+                </button>
+              )}
+              {canEdit && (
+                <button
+                  onClick={() => setIsEditing(!isEditing)}
+                  className="flex flex-col items-center gap-2 p-4 bg-gradient-to-br from-blue-50 to-blue-100 hover:from-blue-100 hover:to-blue-200 rounded-xl transition-all"
+                >
+                  <Edit2 size={24} className="text-blue-600" />
+                  <span className="text-xs font-medium text-blue-900">Modifier</span>
+                </button>
+              )}
+              {canDelete && (
+                <button
+                  onClick={() => handleAction(() => onDelete(user))}
+                  className="flex flex-col items-center gap-2 p-4 bg-gradient-to-br from-red-50 to-red-100 hover:from-red-100 hover:to-red-200 rounded-xl transition-all"
+                >
+                  <Trash2 size={24} className="text-red-600" />
+                  <span className="text-xs font-medium text-red-900">Supprimer</span>
+                </button>
+              )}
             </div>
           </div>
+          )}
           {/* Basic Info */}
           <div>
             <div className="flex items-center justify-between mb-4">

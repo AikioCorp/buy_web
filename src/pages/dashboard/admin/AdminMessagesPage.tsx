@@ -9,7 +9,7 @@ import { usePermissions } from '../../../hooks/usePermissions'
 
 const AdminMessagesPage: React.FC = () => {
   const { showToast } = useToast()
-  const { canViewModeration, isSuperAdmin } = usePermissions()
+  const { hasPermission, isSuperAdmin } = usePermissions()
   
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [loading, setLoading] = useState(true)
@@ -21,7 +21,7 @@ const AdminMessagesPage: React.FC = () => {
   const [replyText, setReplyText] = useState('')
   const [sending, setSending] = useState(false)
 
-  const hasAccess = isSuperAdmin || canViewModeration()
+  const hasAccess = isSuperAdmin || hasPermission('messages_view')
 
   useEffect(() => {
     if (hasAccess) {
@@ -66,6 +66,7 @@ const AdminMessagesPage: React.FC = () => {
   }
 
   const handleSendReply = async () => {
+    if (!hasPermission('messages_manage')) return
     if (!selectedConversation || !replyText.trim()) return
     
     try {
@@ -309,13 +310,14 @@ const AdminMessagesPage: React.FC = () => {
                       type="text"
                       value={replyText}
                       onChange={(e) => setReplyText(e.target.value)}
+                      disabled={!hasPermission('messages_manage')}
                       placeholder="Répondre en tant qu'admin..."
                       className="flex-1 px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-100 focus:border-blue-300"
                       onKeyPress={(e) => e.key === 'Enter' && handleSendReply()}
                     />
                     <button
                       onClick={handleSendReply}
-                      disabled={sending || !replyText.trim()}
+                      disabled={!hasPermission('messages_manage') || sending || !replyText.trim()}
                       className="px-5 py-3 bg-gradient-to-r from-blue-500 to-cyan-500 text-white rounded-xl hover:opacity-90 disabled:opacity-50 flex items-center gap-2 font-medium"
                     >
                       {sending ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}
