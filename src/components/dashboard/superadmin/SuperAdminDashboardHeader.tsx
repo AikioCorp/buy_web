@@ -129,18 +129,27 @@ const SuperAdminDashboardHeader: React.FC<SuperAdminDashboardHeaderProps> = ({ t
 
           {isDropdownOpen && (
             <div className="absolute right-0 mt-2 w-48 bg-white border border-gray-200 rounded-md shadow-lg py-1 z-20">
-              <a
-                href="/superadmin/profile"
+              <Link
+                to="/superadmin/profile"
+                onClick={() => setIsDropdownOpen(false)}
                 className="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100"
               >
                 Votre profil
-              </a>
-              <a
-                href="/superadmin/settings"
+              </Link>
+              <Link
+                to="/superadmin/audit"
+                onClick={() => setIsDropdownOpen(false)}
                 className="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100"
               >
-                Paramètres système
-              </a>
+                Journal d'activité
+              </Link>
+              <Link
+                to="/superadmin/permissions"
+                onClick={() => setIsDropdownOpen(false)}
+                className="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100"
+              >
+                Permissions
+              </Link>
               <button
                 onClick={handleSignOut}
                 className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 flex items-center gap-2"

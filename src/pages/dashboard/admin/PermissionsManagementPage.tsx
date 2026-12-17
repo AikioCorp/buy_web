@@ -1,5 +1,6 @@
 import { ADMIN_PERMISSION_GROUPS } from '../../../config/adminPermissionCatalog'
 import React, { useState, useEffect, useCallback, useRef } from 'react'
+import { Link, useInRouterContext } from 'react-router-dom'
 import {
   Shield,
   Save,
@@ -13,6 +14,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Info,
+  History,
 } from 'lucide-react'
 import { usersService, UserData } from '../../../lib/api/usersService'
 import { usePermissions } from '../../../hooks/usePermissions'
@@ -38,7 +40,8 @@ const getAdminContactLine = (user: UserData): string => {
 
 const PermissionsManagementPage: React.FC = () => {
   const { showToast } = useToast()
-  const { isSuperAdmin } = usePermissions()
+  const { isSuperAdmin, canViewAudit } = usePermissions()
+  const inRouter = useInRouterContext()
   const [users, setUsers] = useState<UserData[]>([])
   const [totalCount, setTotalCount] = useState<number | null>(null)
   const [superAdminCount, setSuperAdminCount] = useState<number | null>(null)
@@ -349,23 +352,40 @@ const PermissionsManagementPage: React.FC = () => {
           {selectedUser ? (
             <div>
               <div className="p-6 border-b border-gray-200">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h2 className="text-xl font-bold text-gray-900">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <h2 className="text-xl font-bold text-gray-900 truncate">
                       {getAdminDisplayName(selectedUser)}
                     </h2>
-                    <p className="text-sm text-gray-500 mt-1">
+                    <p className="text-sm text-gray-500 mt-1 truncate">
                       {getAdminContactLine(selectedUser)}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedUser(null)}
-                    aria-label="Fermer le panneau de permissions"
-                    className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
-                  >
-                    <X size={20} />
-                  </button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {canViewAudit() && (() => {
+                      const auditHref = `/superadmin/audit?actor_id=${encodeURIComponent(selectedUser.id)}&actor_label=${encodeURIComponent(getAdminDisplayName(selectedUser))}`
+                      const cls = 'inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg transition-colors'
+                      return inRouter ? (
+                        <Link to={auditHref} className={cls}>
+                          <History size={15} aria-hidden="true" />
+                          <span>Voir son activité</span>
+                        </Link>
+                      ) : (
+                        <a href={auditHref} className={cls}>
+                          <History size={15} aria-hidden="true" />
+                          <span>Voir son activité</span>
+                        </a>
+                      )
+                    })()}
+                    <button
+                      type="button"
+                      onClick={() => setSelectedUser(null)}
+                      aria-label="Fermer le panneau de permissions"
+                      className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
+                    >
+                      <X size={20} />
+                    </button>
+                  </div>
                 </div>
               </div>
 

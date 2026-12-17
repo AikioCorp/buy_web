@@ -13,6 +13,7 @@ if (import.meta.env.DEV) {
 interface ApiResponse<T> {
   data?: T;
   error?: string;
+  code?: string;
   status: number;
 }
 
@@ -120,6 +121,9 @@ class ApiClient {
             }
           }
         }
+        if (response.status === 403 && typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('buymore:forbidden', { detail: { endpoint } }));
+        }
         // Auto-logout on 401 Unauthorized (token expired or invalid)
         if (response.status === 401) {
           if (import.meta.env.DEV) {
@@ -139,8 +143,16 @@ class ApiClient {
           console.error('Failed endpoint:', endpoint);
         }
 
+        const errorCode =
+          typeof data?.code === 'string'
+            ? data.code
+            : typeof data?.error === 'object' && typeof data.error?.code === 'string'
+              ? data.error.code
+              : undefined;
+
         return {
           error: errorMessage,
+          code: errorCode,
           status: response.status,
         };
       }
@@ -176,9 +188,22 @@ class ApiClient {
       });
 
       if (!response.ok) {
+        if (response.status === 403 && typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('buymore:forbidden', { detail: { endpoint } }));
+        }
         const errorText = await response.text().catch(() => 'Erreur lors du téléchargement');
+        let parsedError = errorText;
+        let errorCode: string | undefined;
+        try {
+          const parsed = JSON.parse(errorText);
+          parsedError = parsed?.error?.message || (typeof parsed?.error === 'string' ? parsed.error : '') || parsed?.message || errorText;
+          errorCode = parsed?.code || parsed?.error?.code;
+        } catch {
+          // Plain text error
+        }
         return {
-          error: errorText,
+          error: parsedError || 'Erreur lors du téléchargement',
+          code: errorCode,
           status: response.status,
         };
       }

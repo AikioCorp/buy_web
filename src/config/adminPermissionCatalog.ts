@@ -54,7 +54,6 @@ export const ADMIN_PERMISSION_GROUPS = {
     { id: ALL_PERMISSIONS.REPORTS_VIEW, label: 'Voir les rapports' },
     { id: ALL_PERMISSIONS.REPORTS_EXPORT, label: 'Exporter les rapports' },
     { id: ALL_PERMISSIONS.STATISTICS_VIEW, label: 'Voir les statistiques' },
-    { id: ALL_PERMISSIONS.STATISTICS_EXPORT, label: 'Exporter les statistiques' },
     { id: ALL_PERMISSIONS.ANALYTICS_VIEW, label: 'Voir les analytics' },
     { id: ALL_PERMISSIONS.ANALYTICS_POSTHOG_VIEW, label: 'Voir les rapports PostHog (trafic & comportement)' },
   ],
@@ -62,9 +61,9 @@ export const ADMIN_PERMISSION_GROUPS = {
     { id: ALL_PERMISSIONS.MODERATION_VIEW, label: 'Voir la modération' },
     { id: ALL_PERMISSIONS.MODERATION_MANAGE, label: 'Gérer la modération' },
   ],
-  'Paramètres': [
-    { id: ALL_PERMISSIONS.SETTINGS_VIEW, label: 'Voir les paramètres' },
-    { id: ALL_PERMISSIONS.SETTINGS_EDIT, label: 'Modifier les paramètres' },
+  'Journal d’activité': [
+    { id: ALL_PERMISSIONS.AUDIT_VIEW, label: 'Consulter le journal d’activité' },
+    { id: ALL_PERMISSIONS.AUDIT_EXPORT, label: 'Exporter le journal d’activité (CSV)' },
   ],
 
   'SMS': [

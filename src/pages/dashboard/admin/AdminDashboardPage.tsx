@@ -4,7 +4,7 @@ import { usePermissions } from '../../../hooks/usePermissions'
 import { useAuthStore } from '../../../stores/authStore'
 import { ADMIN_PAGE_PERMISSIONS } from '../../../config/adminPagePermissions'
 
-const labels: Record<string,string> = { users: 'Utilisateurs', shops: 'Boutiques', products: 'Produits', orders: 'Commandes', categories: 'Catégories', 'shop-requests': 'Demandes boutiques', homepage: 'Page d’accueil', 'flash-sales': 'Ventes flash', coupons: 'Coupons', moderation: 'Modération', reviews: 'Avis', messages: 'Messages', notifications: 'Notifications', sms: 'SMS et campagnes', newsletter: 'Newsletter', revenue: 'Revenus et retraits', analytics: 'Statistiques', reports: 'Rapports' }
+const labels: Record<string,string> = { users: 'Utilisateurs', shops: 'Boutiques', products: 'Produits', orders: 'Commandes', categories: 'Catégories', 'shop-requests': 'Demandes boutiques', homepage: 'Page d’accueil', 'flash-sales': 'Ventes flash', coupons: 'Coupons', moderation: 'Modération', reviews: 'Avis', messages: 'Messages', notifications: 'Notifications', sms: 'SMS et campagnes', newsletter: 'Newsletter', revenue: 'Revenus et retraits', analytics: 'Statistiques', reports: 'Rapports', audit: 'Journal d’activité' }
 export default function AdminDashboardPage() {
   const { hasPermission, isSuperAdmin } = usePermissions()
   const { user } = useAuthStore()

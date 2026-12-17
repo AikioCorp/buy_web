@@ -367,6 +367,17 @@ export const useAuthStore = create<AuthState>()(
                 : (sameUser && Array.isArray(existingUser?.permissions) ? existingUser.permissions : []),
             };
             const role = determineRole(mergedUser);
+            const prevPerms = JSON.stringify([...new Set(Array.isArray(existingUser?.permissions) ? existingUser.permissions : [])].sort());
+            const nextPerms = JSON.stringify([...new Set(Array.isArray(mergedUser.permissions) ? mergedUser.permissions : [])].sort());
+            if (
+              !sameUser ||
+              prevPerms !== nextPerms ||
+              get().role !== role ||
+              existingUser?.is_staff !== mergedUser.is_staff ||
+              existingUser?.is_superuser !== mergedUser.is_superuser
+            ) {
+              clearSessionCaches();
+            }
             set({
               user: { ...mergedUser, role } as User,
               role,

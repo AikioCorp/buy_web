@@ -6,7 +6,8 @@ export const ADMIN_PAGE_PERMISSIONS: Record<string, string[]> = {
   moderation: ['moderation_view'], reviews: ['reviews_view'], messages: ['messages_view'], notifications: ['notifications_view'],
   sms: ['sms_view', 'sms_send', 'sms_settings'], newsletter: ['newsletter_view'], revenue: ['revenue_view'],
   analytics: ['analytics_view', 'statistics_view', 'analytics_posthog_view'], reports: ['reports_view'],
-  permissions: ['super_admin_only'], settings: ['settings_view'], performance: ['statistics_view'],
+  audit: ['audit_view'],
+  permissions: ['super_admin_only'], settings: ['super_admin_only'], performance: ['super_admin_only'],
 }
 export function adminPagePermissions(path: string): string[] {
   const section = path.replace(/^\/(?:superadmin|admin)\/?/, '').split('/')[0]

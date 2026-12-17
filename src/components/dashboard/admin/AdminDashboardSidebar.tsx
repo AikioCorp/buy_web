@@ -4,7 +4,7 @@ import { NavLink, Link } from 'react-router-dom'
 import { 
   LayoutDashboard, Users, Flag, BarChart, AlertCircle, Wallet,
   LogOut, ChevronRight, ShieldCheck, ExternalLink, Globe,
-  Store, Package, ShoppingCart, MessageSquare, Star, User, FolderTree, Bell, LayoutGrid, Zap, Gift, Smartphone, Mail
+  Store, Package, ShoppingCart, MessageSquare, Star, User, FolderTree, Bell, LayoutGrid, Zap, Gift, Smartphone, Mail, History
 } from 'lucide-react'
 import { useAuthStore } from '../../../stores/authStore'
 import { usePermissions } from '../../../hooks/usePermissions'
@@ -74,10 +74,10 @@ const AdminDashboardSidebar: React.FC<AdminDashboardSidebarProps> = ({ isOpen, o
     const required = adminPagePermissions(path)
     return isSuperAdmin || !required.length || required.some(hasPermission)
   }
-  const hasGestionLinks = ['/admin/users', '/admin/shops', '/admin/products', '/admin/categories', '/admin/orders'].some(canAccessPath)
+  const hasGestionLinks = ['/admin/users', '/admin/shops', '/admin/shop-requests', '/admin/products', '/admin/categories', '/admin/orders'].some(canAccessPath)
   const hasContenuLinks = ['/admin/homepage', '/admin/flash-sales', '/admin/coupons', '/admin/sms', '/admin/newsletter'].some(canAccessPath)
   const hasModerationLinks = ['/admin/moderation', '/admin/reviews', '/admin/messages', '/admin/notifications'].some(canAccessPath)
-  const hasFinanceLinks = ['/admin/revenue', '/admin/reports', '/admin/analytics'].some(canAccessPath)
+  const hasFinanceLinks = ['/admin/revenue', '/admin/reports', '/admin/analytics', '/admin/audit'].some(canAccessPath)
 
   // Only close sidebar on mobile when clicking a link
   const handleLinkClick = () => {
@@ -185,6 +185,9 @@ const AdminDashboardSidebar: React.FC<AdminDashboardSidebarProps> = ({ isOpen, o
               {canViewShops() && (
                 <SidebarLink to="/admin/shops" icon={<Store size={20} />} label="Boutiques" onClick={handleLinkClick} isCollapsed={!isOpen} />
               )}
+              {canViewShops() && (
+                <SidebarLink to="/admin/shop-requests" icon={<Store size={20} />} label="Demandes boutiques" onClick={handleLinkClick} isCollapsed={!isOpen} />
+              )}
               {canViewProducts() && (
                 <SidebarLink to="/admin/products" icon={<Package size={20} />} label="Produits" onClick={handleLinkClick} isCollapsed={!isOpen} />
               )}
@@ -245,6 +248,7 @@ const AdminDashboardSidebar: React.FC<AdminDashboardSidebarProps> = ({ isOpen, o
               <SidebarLink to="/admin/revenue" icon={<Wallet size={20} />} label="Revenus & Retraits" onClick={handleLinkClick} isCollapsed={!isOpen} />
               <SidebarLink to="/admin/reports" icon={<Flag size={20} />} label="Rapports" onClick={handleLinkClick} isCollapsed={!isOpen} />
               <SidebarLink to="/admin/analytics" icon={<BarChart size={20} />} label="Statistiques" onClick={handleLinkClick} isCollapsed={!isOpen} />
+              <SidebarLink to="/admin/audit" icon={<History size={20} />} label="Journal d'activité" onClick={handleLinkClick} isCollapsed={!isOpen} />
             </div>
           </>
         )}

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { X, Store, Mail, Phone, Calendar, Shield, ShieldCheck, User as UserIcon, Edit2, Save, Bell, MessageSquare, Key, Ban, CheckCircle, Trash2 } from 'lucide-react'
+import { X, Store, Mail, Phone, Calendar, Shield, ShieldCheck, User as UserIcon, Edit2, Save, Bell, MessageSquare, Key, Ban, CheckCircle, Trash2, History } from 'lucide-react'
 import { UserData } from '../../../lib/api/usersService'
 import { getDisplayEmail, getDisplayPhone, isSyntheticPhoneEmail } from '../../../lib/userContact'
 
@@ -16,6 +16,7 @@ interface UserInfoModalProps {
   canSendNotifications?: boolean
   canSendMessages?: boolean
   canToggleStaff?: boolean
+  canViewAudit?: boolean
   onSave: (userId: string, data: Partial<UserData>) => Promise<void>
   onToggleActive: (user: UserData) => void
   onToggleSeller: (user: UserData) => void
@@ -23,6 +24,7 @@ interface UserInfoModalProps {
   onResetPassword: (user: UserData) => void
   onSendNotification: (user: UserData) => void
   onSendMessage: (user: UserData) => void
+  onViewAudit?: (user: UserData) => void
   onDelete: (user: UserData) => void
 }
 
@@ -39,6 +41,7 @@ export const UserInfoModal: React.FC<UserInfoModalProps> = ({
   canSendNotifications = false,
   canSendMessages = false,
   canToggleStaff = false,
+  canViewAudit = false,
   onSave,
   onToggleActive,
   onToggleSeller,
@@ -46,6 +49,7 @@ export const UserInfoModal: React.FC<UserInfoModalProps> = ({
   onResetPassword,
   onSendNotification,
   onSendMessage,
+  onViewAudit,
   onDelete
 }) => {
   const [isEditing, setIsEditing] = useState(false)
@@ -162,7 +166,7 @@ export const UserInfoModal: React.FC<UserInfoModalProps> = ({
         {/* Content */}
         <div className="p-6 space-y-6">
           {/* Quick Actions */}
-          {(canChangeStatus || canEdit || canToggleStaff || canResetPassword || canSendNotifications || canSendMessages || canDelete) && (
+          {(canChangeStatus || canEdit || canToggleStaff || canResetPassword || canSendNotifications || canSendMessages || canDelete || (canViewAudit && onViewAudit)) && (
           <div>
             <h3 className="text-lg font-semibold text-gray-900 mb-4">Actions rapides</h3>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -227,6 +231,16 @@ export const UserInfoModal: React.FC<UserInfoModalProps> = ({
                 >
                   <Edit2 size={24} className="text-blue-600" />
                   <span className="text-xs font-medium text-blue-900">Modifier</span>
+                </button>
+              )}
+              {canViewAudit && onViewAudit && (
+                <button
+                  type="button"
+                  onClick={() => handleAction(() => onViewAudit(user))}
+                  className="flex flex-col items-center gap-2 p-4 bg-gradient-to-br from-slate-50 to-slate-100 hover:from-slate-100 hover:to-slate-200 rounded-xl transition-all"
+                >
+                  <History size={24} className="text-slate-700" />
+                  <span className="text-xs font-medium text-slate-900">Journal d'activité</span>
                 </button>
               )}
               {canDelete && (

@@ -2,6 +2,7 @@ import React, { useState, useRef } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import { PanelLeftClose, PanelLeftOpen, Bell, ChevronDown, LogOut, Home, Grid, Store as StoreIcon, Heart } from 'lucide-react'
 import { useAuthStore } from '../../../stores/authStore'
+import { usePermissions } from '../../../hooks/usePermissions'
 import { AdminGlobalSearch } from '../../admin/AdminGlobalSearch'
 
 interface AdminDashboardHeaderProps {
@@ -12,6 +13,8 @@ interface AdminDashboardHeaderProps {
 const AdminDashboardHeader: React.FC<AdminDashboardHeaderProps> = ({ toggleSidebar, isSidebarOpen }) => {
   const navigate = useNavigate()
   const { logout, user } = useAuthStore()
+  const { hasPermission } = usePermissions()
+  const canViewNotifications = hasPermission('notifications_view')
   const [isDropdownOpen, setIsDropdownOpen] = useState(false)
   const timeoutRef = useRef<number | null>(null)
   
@@ -66,10 +69,17 @@ const AdminDashboardHeader: React.FC<AdminDashboardHeaderProps> = ({ toggleSideb
       <AdminGlobalSearch basePath="/admin" accent="red" />
 
       <div className="flex items-center ml-auto gap-3">
-        <button className="p-2 rounded-full text-gray-600 hover:bg-gray-100 relative">
-          <Bell size={20} />
-          <span className="absolute top-0 right-0 h-2 w-2 bg-red-500 rounded-full"></span>
-        </button>
+        {canViewNotifications && (
+          <button
+            type="button"
+            onClick={() => navigate('/admin/notifications')}
+            title="Notifications"
+            aria-label="Notifications"
+            className="p-2 rounded-full text-gray-600 hover:bg-gray-100 relative"
+          >
+            <Bell size={20} />
+          </button>
+        )}
 
         <div 
           className="relative ml-2"

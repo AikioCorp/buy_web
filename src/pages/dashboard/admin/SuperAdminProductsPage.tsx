@@ -863,7 +863,7 @@ const SuperAdminProductsPage: React.FC = () => {
                 >
                   Réinitialiser les filtres
                 </button>
-              ) : (
+              ) : canCreateProducts() ? (
                 <button
                   type="button"
                   onClick={handleCreateProduct}
@@ -872,7 +872,7 @@ const SuperAdminProductsPage: React.FC = () => {
                   <Plus className="w-4 h-4" />
                   Ajouter un produit
                 </button>
-              )
+              ) : undefined
             }
           />
         ) : (

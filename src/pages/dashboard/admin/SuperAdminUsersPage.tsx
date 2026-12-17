@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Users, UserPlus, Edit2, Trash2, Shield, ShieldCheck, Store, User as UserIcon, X, Save, Key, LayoutGrid, List, Bell, Send, Eye, EyeOff, Copy, RefreshCcw, Mail } from 'lucide-react'
 import { usersService, UserData, CreateUserData, UserCounts, UserRoleFilter } from '../../../lib/api/usersService'
 import { notificationsService } from '../../../lib/api/notificationsService'
@@ -19,6 +19,7 @@ import { getDisplayEmail, getDisplayPhone, isSyntheticPhoneEmail } from '../../.
 
 const SuperAdminUsersPage: React.FC = () => {
   const { showToast } = useToast()
+  const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const urlSearchParam = (searchParams.get('search') || '').trim()
   const { confirm, alert: showAlert } = useConfirm()
@@ -31,6 +32,7 @@ const SuperAdminUsersPage: React.FC = () => {
     canChangeUserStatus,
     canSendNotifications,
     canManageMessages,
+    canViewAudit,
     isSuperAdmin
   } = usePermissions()
   const { setCache, getCache, clearCache, isFresh } = useAdminCacheStore()
@@ -1749,6 +1751,18 @@ const SuperAdminUsersPage: React.FC = () => {
         canSendNotifications={canSendNotifications()}
         canSendMessages={canManageMessages()}
         canToggleStaff={isSuperAdmin}
+        canViewAudit={canViewAudit()}
+        onViewAudit={(targetUser) => {
+          const auditBase = isSuperAdmin ? '/superadmin' : '/admin'
+          const label =
+            [targetUser.first_name, targetUser.last_name].filter(Boolean).join(' ').trim() ||
+            targetUser.username ||
+            getDisplayEmail(targetUser.email) ||
+            targetUser.id
+          navigate(
+            `${auditBase}/audit?actor_id=${encodeURIComponent(targetUser.id)}&actor_label=${encodeURIComponent(label)}`
+          )
+        }}
         onSave={async (userId, data) => {
           if (!canEditUsers()) return
           const payload: Partial<UserData> = { ...data }

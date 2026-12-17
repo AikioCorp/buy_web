@@ -95,6 +95,7 @@ const SuperAdminShopRequestsPage = lazy(() => import('./pages/dashboard/admin/Su
 const AdminRevenuePage = lazy(() => import('./pages/dashboard/admin/AdminRevenuePage'))
 const SuperAdminCouponsPage = lazy(() => import('./pages/dashboard/admin/SuperAdminCouponsPage'))
 const SuperAdminNewsletterPage = lazy(() => import('./pages/dashboard/admin/SuperAdminNewsletterPage'))
+const AdminAuditLogPage = lazy(() => import('./pages/dashboard/admin/AdminAuditLogPage'))
 import NotFoundPage from './pages/NotFoundPage'
 import { useAuthStore } from './stores/authStore'
 
@@ -225,6 +226,7 @@ function App() {
                 <Route path="revenue" element={<AdminRevenuePage />} />
                 <Route path="coupons" element={<SuperAdminCouponsPage />} />
                 <Route path="newsletter" element={<SuperAdminNewsletterPage />} />
+                <Route path="audit" element={<AdminAuditLogPage />} />
                 </Route>
               </Route>
 
@@ -256,6 +258,7 @@ function App() {
                 <Route path="revenue" element={<AdminRevenuePage />} />
                 <Route path="coupons" element={<SuperAdminCouponsPage />} />
                 <Route path="newsletter" element={<SuperAdminNewsletterPage />} />
+                <Route path="audit" element={<AdminAuditLogPage />} />
               </Route>
 
               {/* 404 - Catch all unmatched routes */}

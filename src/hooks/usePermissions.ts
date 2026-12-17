@@ -91,12 +91,13 @@ export const ALL_PERMISSIONS = {
   NEWSLETTER_EXPORT: 'newsletter_export',
   REVENUE_VIEW: 'revenue_view',
   REVENUE_MANAGE: 'revenue_manage',
+  AUDIT_VIEW: 'audit_view',
+  AUDIT_EXPORT: 'audit_export',
 } as const
 
 export type PermissionId = typeof ALL_PERMISSIONS[keyof typeof ALL_PERMISSIONS]
 
-// Permissions par défaut pour tous les admins (is_staff)
-// Ces pages sont toujours visibles sans configuration spécifique
+// Aucun droit implicite par défaut pour les admins : chaque accès exige une permission explicite attribuée par le Super Admin.
 export function usePermissions() {
   const { user, role } = useAuthStore()
   
@@ -233,6 +234,12 @@ export function usePermissions() {
   const canCreateCategories = () => hasPermission(ALL_PERMISSIONS.CATEGORIES_CREATE)
   const canEditCategories = () => hasPermission(ALL_PERMISSIONS.CATEGORIES_EDIT)
   const canDeleteCategories = () => hasPermission(ALL_PERMISSIONS.CATEGORIES_DELETE)
+
+  /**
+   * Vérifie si l'utilisateur peut consulter ou exporter le journal d'activité
+   */
+  const canViewAudit = () => hasPermission(ALL_PERMISSIONS.AUDIT_VIEW)
+  const canExportAudit = () => hasPermission(ALL_PERMISSIONS.AUDIT_VIEW) && hasPermission(ALL_PERMISSIONS.AUDIT_EXPORT)
   
   return {
     // Permissions brutes
@@ -313,6 +320,10 @@ export function usePermissions() {
     canCreateCategories,
     canEditCategories,
     canDeleteCategories,
+
+    // Journal d'activité
+    canViewAudit,
+    canExportAudit,
   }
 }
 
