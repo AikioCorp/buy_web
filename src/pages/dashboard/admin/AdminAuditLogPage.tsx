@@ -169,6 +169,120 @@ function getEntityLabel(entityType: string | null | undefined, category?: string
   return '—'
 }
 
+const NOUN_PHRASES: Record<string, string> = {
+  product: 'le produit',
+  products: 'le produit',
+  order: 'la commande',
+  orders: 'la commande',
+  shop: 'la boutique',
+  shops: 'la boutique',
+  store: 'la boutique',
+  user: 'l’utilisateur',
+  users: 'l’utilisateur',
+  profile: 'le profil',
+  customer: 'le client',
+  category: 'la catégorie',
+  categories: 'la catégorie',
+  coupon: 'le coupon',
+  coupons: 'le coupon',
+  flash_sale: 'la vente flash',
+  homepage: 'la page d’accueil',
+  newsletter: 'la newsletter',
+  sms: 'les SMS',
+  review: 'l’avis',
+  withdrawal: 'le retrait',
+  commission: 'la commission',
+  permission: 'les permissions',
+  permissions: 'les permissions',
+  settings: 'les paramètres',
+  reports: 'les rapports',
+  audit: 'le journal d’activité',
+}
+
+const SPECIAL_ACTIONS: Record<string, string> = {
+  'auth.login_success': 'S’est connecté(e)',
+  'auth.login_failed': 'Tentative de connexion échouée',
+  'auth.password_changed': 'A changé son mot de passe',
+  'auth.profile_updated': 'A modifié son profil',
+  'auth.account_deleted': 'A supprimé son compte',
+  'access.denied': 'A essayé d’ouvrir une page sans en avoir le droit',
+  'privilege_escalation.blocked': 'A essayé de se donner plus de droits (bloqué)',
+  'user.password_reset': 'A réinitialisé un mot de passe',
+  'user.password_reset_link_sent': 'A envoyé un lien de réinitialisation de mot de passe',
+  'user.status_toggled': 'A activé ou désactivé un compte',
+  'user.self_delete_blocked': 'A essayé de supprimer son propre compte (bloqué)',
+  'order.status_updated': 'A changé le statut d’une commande',
+  'order.cancelled': 'A annulé une commande',
+  'order.transferred': 'A transféré une commande',
+  'withdrawal.status_updated': 'A changé le statut d’un retrait',
+  'sms.bulk_sent': 'A envoyé des SMS en masse',
+  'sms.settings_updated': 'A modifié les réglages SMS',
+  'newsletter.exported': 'A exporté la liste de la newsletter',
+  'newsletter.subscriber_deleted': 'A supprimé un abonné de la newsletter',
+  'reports.exported': 'A exporté un rapport',
+  'audit.exported': 'A exporté le journal d’activité',
+  'shop.approved': 'A approuvé une boutique',
+  'shop.rejected': 'A refusé une boutique',
+  'shop.verified': 'A vérifié une boutique',
+  'shop.unverified': 'A retiré la vérification d’une boutique',
+}
+
+const VERB_PHRASES: Record<string, string> = {
+  created: 'A créé',
+  updated: 'A modifié',
+  deleted: 'A supprimé',
+  exported: 'A exporté',
+  approved: 'A approuvé',
+  rejected: 'A refusé',
+  cancelled: 'A annulé',
+  viewed: 'A consulté',
+}
+
+const METHOD_VERBS: Record<string, string> = {
+  POST: 'A créé',
+  PUT: 'A modifié',
+  PATCH: 'A modifié',
+  DELETE: 'A supprimé',
+  GET: 'A consulté',
+}
+
+/** Phrase simple en français pour une ligne du journal. */
+function describeAction(entry: {
+  action: string
+  summary?: string | null
+  http_method?: string | null
+  entity_type?: string | null
+  entity_id?: string | null
+  status?: string
+}): string {
+  const action = (entry.action || '').toLowerCase()
+  const rawSummary = (entry.summary || '').trim()
+  const isTechnical = !rawSummary || /^[A-Z]+\s+\/\S*\s*\(\d+\)$/.test(rawSummary)
+  if (!isTechnical) return rawSummary
+  if (SPECIAL_ACTIONS[action]) return SPECIAL_ACTIONS[action]
+
+  const [noun, verb] = action.split('.')
+  let nounKey = noun
+  let verbKey = verb
+  if (!verbKey && entry.http_method) {
+    // action technique : on lit le chemin dans le résumé (ex. PATCH /api/products/4044)
+    const match = (entry.summary || '').match(/\/api\/(?:admin\/)?([a-z_-]+)/i)
+    nounKey = (match?.[1] || entry.entity_type || '').replace(/-/g, '_').toLowerCase()
+  }
+  const nounPhrase =
+    NOUN_PHRASES[nounKey] || NOUN_PHRASES[(entry.entity_type || '').toLowerCase()] || 'un élément'
+  const idPart = entry.entity_id ? ` n° ${entry.entity_id}` : ''
+  const verbPhrase =
+    (verbKey && VERB_PHRASES[verbKey]) ||
+    (entry.http_method && METHOD_VERBS[entry.http_method.toUpperCase()]) ||
+    'A agi sur'
+
+  if (entry.status === 'denied') {
+    return `A essayé de modifier ${nounPhrase}${idPart} (refusé)`
+  }
+  return `${verbPhrase} ${nounPhrase}${idPart}`
+}
+
 interface TargetLinkResolution {
   to: string
   label: string
@@ -1040,7 +1154,7 @@ export default function AdminAuditLogPage() {
                       </td>
                       <td className="px-4 py-3">
                         <div className="font-medium text-gray-900">
-                          {entry.summary || entry.action}
+                          {describeAction(entry)}
                         </div>
                         <div className="text-xs text-gray-500">
                           <span className="font-mono">{entry.action}</span>
@@ -1106,7 +1220,7 @@ export default function AdminAuditLogPage() {
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="truncate text-sm font-semibold text-gray-900">
-                        {entry.summary || entry.action}
+                        {describeAction(entry)}
                       </p>
                       <p className="mt-0.5 text-xs text-gray-600">{actorName}</p>
                     </div>
@@ -1185,7 +1299,7 @@ export default function AdminAuditLogPage() {
                   id="audit-detail-title"
                   className="mt-0.5 truncate text-base font-bold text-gray-900"
                 >
-                  {selectedEntry.summary || selectedEntry.action}
+                  {describeAction(selectedEntry)}
                 </h2>
                 <p className="mt-0.5 text-xs text-gray-500">
                   {formatBamakoDateTime(selectedEntry.created_at, true)}
