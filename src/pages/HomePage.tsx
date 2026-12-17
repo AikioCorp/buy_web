@@ -43,7 +43,7 @@ import {
 } from '../lib/analytics/visitorSignals'
 
 // Composant de chargement progressif - les sections ne se rendent que quand elles sont visibles
-const LazySection = ({ children, fallback, rootMargin = '200px' }: { children: React.ReactNode, fallback?: React.ReactNode, rootMargin?: string }) => {
+const LazySection = ({ children, fallback, rootMargin = '1500px' }: { children: React.ReactNode, fallback?: React.ReactNode, rootMargin?: string }) => {
   const ref = useRef<HTMLDivElement>(null)
   const [isVisible, setIsVisible] = useState(false)
 
@@ -65,7 +65,43 @@ const LazySection = ({ children, fallback, rootMargin = '200px' }: { children: R
 
   return (
     <div ref={ref}>
-      {isVisible ? children : (fallback || <div className="py-8"><div className="container mx-auto px-4"><div className="animate-pulse flex gap-4">{[...Array(4)].map((_, i) => <div key={i} className="h-48 bg-gray-200 rounded-xl flex-1 min-w-[160px]" />)}</div></div></div>)}
+      {isVisible ? children : (fallback || <div className="py-8 min-h-[420px]"><div className="container mx-auto px-4"><div className="animate-pulse flex gap-4">{[...Array(4)].map((_, i) => <div key={i} className="h-48 bg-gray-200 rounded-xl flex-1 min-w-[160px]" />)}</div></div></div>)}
+    </div>
+  )
+}
+
+// Compte à rebours isolé : seul ce petit bloc se met à jour chaque seconde (pas toute la page)
+const SaleCountdownBoxes = ({ endDate }: { endDate: string }) => {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(id)
+  }, [])
+  const diff = new Date(endDate).getTime() - now
+  const c = diff > 0 ? {
+    days: Math.floor(diff / 86400000),
+    hours: Math.floor((diff % 86400000) / 3600000),
+    minutes: Math.floor((diff % 3600000) / 60000),
+    seconds: Math.floor((diff % 60000) / 1000),
+  } : { days: 0, hours: 0, minutes: 0, seconds: 0 }
+  return (
+    <div className="flex gap-1.5">
+      {c.days > 0 && (
+        <div className="bg-white rounded-lg px-3 py-2 text-center min-w-[48px]">
+          <div className="text-lg font-black text-red-500">{String(c.days).padStart(2, '0')}</div>
+          <div className="text-[10px] text-gray-500 font-medium">J</div>
+        </div>
+      )}
+      {[
+        { value: c.hours, label: 'H' },
+        { value: c.minutes, label: 'M' },
+        { value: c.seconds, label: 'S' },
+      ].map((item) => (
+        <div key={item.label} className="bg-white rounded-lg px-3 py-2 text-center min-w-[48px]">
+          <div className="text-lg font-black text-red-500">{String(item.value).padStart(2, '0')}</div>
+          <div className="text-[10px] text-gray-500 font-medium">{item.label}</div>
+        </div>
+      ))}
     </div>
   )
 }
@@ -297,7 +333,6 @@ const SectionSkeleton = ({ count = 6 }: { count?: number }) => (
 export function HomePage() {
   const [apiProducts, setApiProducts] = useState<any[]>([])
   const [productsLoading, setProductsLoading] = useState(true)
-  const [hoveredProduct, setHoveredProduct] = useState<number | null>(null)
   const [currentBanner, setCurrentBanner] = useState(0)
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
   const [dynamicCategories, setDynamicCategories] = useState<DynamicCategory[]>([])
@@ -319,7 +354,6 @@ export function HomePage() {
   const [activeFlashSales, setActiveFlashSales] = useState<ActiveFlashSale[]>([])
   const [apiPromoProducts, setApiPromoProducts] = useState<any[]>([])
 
-  const [countdown, setCountdown] = useState({ days: 0, hours: 0, minutes: 0, seconds: 0 })
   const [popularScrollRef, setPopularScrollRef] = useState<HTMLDivElement | null>(null)
   const dynamicSectionScrollRefs = useRef<Record<string, HTMLDivElement | null>>({})
   const [menScrollRef, setMenScrollRef] = useState<HTMLDivElement | null>(null)
@@ -487,31 +521,6 @@ export function HomePage() {
 
   // Countdown dynamique pour Flash Sale (utilise la première flash sale active)
   const firstFlashSale = activeFlashSales[0] || null
-  useEffect(() => {
-    if (!firstFlashSale?.flashSale?.end_date) return
-
-    const updateCountdown = () => {
-      const now = new Date().getTime()
-      const end = new Date(firstFlashSale.flashSale.end_date).getTime()
-      const diff = end - now
-
-      if (diff <= 0) {
-        setCountdown({ days: 0, hours: 0, minutes: 0, seconds: 0 })
-        return
-      }
-
-      const days = Math.floor(diff / (1000 * 60 * 60 * 24))
-      const hours = Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60))
-      const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60))
-      const seconds = Math.floor((diff % (1000 * 60)) / 1000)
-
-      setCountdown({ days, hours, minutes, seconds })
-    }
-
-    updateCountdown()
-    const interval = setInterval(updateCountdown, 1000)
-    return () => clearInterval(interval)
-  }, [firstFlashSale])
 
   const loadCategories = async () => {
     try {
@@ -1229,6 +1238,32 @@ export function HomePage() {
     return []
   }, [dynamicSections, christmasProducts])
 
+  // Flèches des sections dynamiques : visibles seulement s'il reste du contenu à faire défiler
+  const [dynArrows, setDynArrows] = useState<Record<string, { left: boolean; right: boolean }>>({})
+  const updateDynArrows = useCallback(() => {
+    const next: Record<string, { left: boolean; right: boolean }> = {}
+    Object.entries(dynamicSectionScrollRefs.current).forEach(([slug, el]) => {
+      if (!el) return
+      const max = el.scrollWidth - el.clientWidth
+      next[slug] = { left: el.scrollLeft > 4, right: max > 4 && el.scrollLeft < max - 4 }
+    })
+    setDynArrows((prev) => {
+      const keys = new Set([...Object.keys(prev), ...Object.keys(next)])
+      for (const k of keys) {
+        if (prev[k]?.left !== next[k]?.left || prev[k]?.right !== next[k]?.right) return next
+      }
+      return prev
+    })
+  }, [])
+  useEffect(() => {
+    const t = window.setTimeout(updateDynArrows, 150)
+    window.addEventListener('resize', updateDynArrows)
+    return () => {
+      window.clearTimeout(t)
+      window.removeEventListener('resize', updateDynArrows)
+    }
+  }, [activeDynamicSections, updateDynArrows])
+
   // Rail personnalisé "Sélectionné pour vous" / "Tendances BuyMore" (jamais vide)
   const displayedPersonalizedItems = useMemo<PersonalizedFeedItem[]>(() => {
     if (personalizedFeed.items.length > 0) {
@@ -1331,11 +1366,9 @@ export function HomePage() {
         to={`/products/${product.slug || product.id}`}
         className={`group rounded-xl overflow-hidden hover:shadow-xl transition-all duration-300 ${dark ? 'bg-white/10 backdrop-blur-sm border border-white/20' : 'bg-white border border-gray-100'}`}
         onMouseEnter={() => {
-          setHoveredProduct(product.id)
           setIsAutoScrollPaused(true)
         }}
         onMouseLeave={() => {
-          setHoveredProduct(null)
           setIsAutoScrollPaused(false)
         }}
         onClick={() => handleProductClick(product)}
@@ -1372,7 +1405,7 @@ export function HomePage() {
           ) : (
             <div className="w-full h-full flex items-center justify-center text-gray-300"><Package className="h-12 w-12" /></div>
           )}
-          <div className={`absolute bottom-2 left-1/2 -translate-x-1/2 flex gap-2 transition-all duration-300 ${hoveredProduct === product.id ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'}`}>
+          <div className={`absolute bottom-2 left-1/2 -translate-x-1/2 flex gap-2 transition-all duration-300 opacity-0 translate-y-4 group-hover:opacity-100 group-hover:translate-y-0`}>
             <button
               onClick={(e) => handleToggleFavorite(e, product)}
               className={`w-8 h-8 rounded-full shadow flex items-center justify-center transition-colors ${isFavorite(product.id) ? 'bg-red-500 text-white' : 'bg-white hover:bg-red-500 hover:text-white'}`}
@@ -1832,21 +1865,23 @@ export function HomePage() {
               </div>
 
               <div className="relative group">
-                {sectionProducts.length > 4 && (
+                {(dynArrows[dynSection.slug]?.left || dynArrows[dynSection.slug]?.right) && (
                   <>
                     <button
                       type="button"
                       aria-label={`Produits ${dynSection.title} précédents`}
+                      data-edge="left"
                       onClick={() => dynamicSectionScrollRefs.current[dynSection.slug]?.scrollBy({ left: -320, behavior: 'smooth' })}
-                      className="hidden md:flex absolute left-0 top-1/2 z-20 h-10 w-10 -translate-x-3 -translate-y-1/2 items-center justify-center rounded-full bg-white text-gray-900 shadow-lg transition-all group-hover:translate-x-0 group-hover:opacity-100 opacity-0"
+                      className={`${dynArrows[dynSection.slug]?.left ? 'hidden md:flex' : 'hidden'} absolute left-0 top-1/2 z-20 h-10 w-10 -translate-x-3 -translate-y-1/2 items-center justify-center rounded-full bg-white text-gray-900 shadow-lg transition-all group-hover:translate-x-0 group-hover:opacity-100 opacity-0`}
                     >
                       <ChevronLeft className="w-5 h-5" />
                     </button>
                     <button
                       type="button"
                       aria-label={`Produits ${dynSection.title} suivants`}
+                      data-edge="right"
                       onClick={() => dynamicSectionScrollRefs.current[dynSection.slug]?.scrollBy({ left: 320, behavior: 'smooth' })}
-                      className="hidden md:flex absolute right-0 top-1/2 z-20 h-10 w-10 translate-x-3 -translate-y-1/2 items-center justify-center rounded-full bg-white text-gray-900 shadow-lg transition-all group-hover:translate-x-0 group-hover:opacity-100 opacity-0"
+                      className={`${dynArrows[dynSection.slug]?.right ? 'hidden md:flex' : 'hidden'} absolute right-0 top-1/2 z-20 h-10 w-10 translate-x-3 -translate-y-1/2 items-center justify-center rounded-full bg-white text-gray-900 shadow-lg transition-all group-hover:translate-x-0 group-hover:opacity-100 opacity-0`}
                     >
                       <ChevronRight className="w-5 h-5" />
                     </button>
@@ -1857,6 +1892,7 @@ export function HomePage() {
                   ref={(el) => {
                     dynamicSectionScrollRefs.current[dynSection.slug] = el
                   }}
+                  onScroll={updateDynArrows}
                   className="-mx-4 flex gap-4 overflow-x-auto px-4 pb-2 scrollbar-hide snap-x snap-mandatory scroll-smooth"
                 >
                   {sectionProducts.map((product: any) => {
@@ -2205,17 +2241,6 @@ export function HomePage() {
         const saleProducts = flashSaleData.products?.map(fp => fp.product).filter(Boolean) || []
         if (saleProducts.length === 0) return null
 
-        // Calculer le countdown pour cette flash sale
-        const endDate = new Date(flashSaleData.flashSale.end_date).getTime()
-        const now = new Date().getTime()
-        const diff = endDate - now
-        const saleCountdown = diff > 0 ? {
-          days: Math.floor(diff / (1000 * 60 * 60 * 24)),
-          hours: Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60)),
-          minutes: Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60)),
-          seconds: Math.floor((diff % (1000 * 60)) / 1000)
-        } : { days: 0, hours: 0, minutes: 0, seconds: 0 }
-
         // Déterminer le style de fond
         const bgColor = flashSaleData.flashSale.bg_color || 'from-red-500 to-orange-500'
         const isCustomColor = bgColor.startsWith('custom:')
@@ -2261,24 +2286,7 @@ export function HomePage() {
                 {flashSaleData.flashSale.show_countdown !== false && (
                   <div className="flex items-center gap-3">
                     <span className="text-white/80 text-sm">Se termine dans:</span>
-                    <div className="flex gap-1.5">
-                      {saleCountdown.days > 0 && (
-                        <div className="bg-white rounded-lg px-3 py-2 text-center min-w-[48px]">
-                          <div className="text-lg font-black text-red-500">{String(saleCountdown.days).padStart(2, '0')}</div>
-                          <div className="text-[10px] text-gray-500 font-medium">J</div>
-                        </div>
-                      )}
-                      {[
-                        { value: saleCountdown.hours, label: 'H' }, 
-                        { value: saleCountdown.minutes, label: 'M' }, 
-                        { value: saleCountdown.seconds, label: 'S' }
-                      ].map((item, i) => (
-                        <div key={i} className="bg-white rounded-lg px-3 py-2 text-center min-w-[48px]">
-                          <div className="text-lg font-black text-red-500">{String(item.value).padStart(2, '0')}</div>
-                          <div className="text-[10px] text-gray-500 font-medium">{item.label}</div>
-                        </div>
-                      ))}
-                    </div>
+                    <SaleCountdownBoxes endDate={flashSaleData.flashSale.end_date} />
                   </div>
                 )}
               </div>
