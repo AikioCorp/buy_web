@@ -1,51 +1,122 @@
 import { ADMIN_PERMISSION_GROUPS } from '../../../config/adminPermissionCatalog'
-import React, { useState, useEffect } from 'react'
-import { Shield, Save, X, Search, User, CheckCircle, XCircle } from 'lucide-react'
+import React, { useState, useEffect, useCallback, useRef } from 'react'
+import {
+  Shield,
+  Save,
+  X,
+  Search,
+  User,
+  CheckCircle,
+  XCircle,
+  AlertCircle,
+  RefreshCw,
+  ChevronLeft,
+  ChevronRight,
+  Info,
+} from 'lucide-react'
 import { usersService, UserData } from '../../../lib/api/usersService'
-import { usePermissions, ALL_PERMISSIONS } from '../../../hooks/usePermissions'
+import { usePermissions } from '../../../hooks/usePermissions'
 import { useToast } from '../../../components/Toast'
+import { getDisplayEmail, getDisplayPhone } from '../../../lib/userContact'
 
 // Groupes de permissions pour une meilleure organisation
 const PERMISSION_GROUPS = ADMIN_PERMISSION_GROUPS
+const PAGE_SIZE = 100
+
+const getAdminDisplayName = (user: UserData): string => {
+  const fullName = [user.first_name, user.last_name].filter(Boolean).join(' ').trim()
+  return fullName || user.username || 'Administrateur'
+}
+
+const getAdminContactLine = (user: UserData): string => {
+  const email = getDisplayEmail(user.email)
+  if (email) return email
+  const phone = getDisplayPhone(user.phone, user.email)
+  if (phone) return phone
+  return user.username ? `@${user.username}` : ''
+}
 
 const PermissionsManagementPage: React.FC = () => {
   const { showToast } = useToast()
   const { isSuperAdmin } = usePermissions()
   const [users, setUsers] = useState<UserData[]>([])
+  const [totalCount, setTotalCount] = useState<number | null>(null)
+  const [superAdminCount, setSuperAdminCount] = useState<number | null>(null)
+  const [currentPage, setCurrentPage] = useState(1)
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
   const [selectedUser, setSelectedUser] = useState<UserData | null>(null)
   const [userPermissions, setUserPermissions] = useState<string[]>([])
   const [actionLoading, setActionLoading] = useState(false)
+  const requestSeqRef = useRef(0)
+
+  useEffect(() => {
+    const trimmed = searchQuery.trim()
+    if (trimmed === debouncedSearch) return
+    const timer = setTimeout(() => {
+      setDebouncedSearch(trimmed)
+      setCurrentPage(1)
+    }, 300)
+    return () => clearTimeout(timer)
+  }, [searchQuery, debouncedSearch])
+
+  const loadUsers = useCallback(
+    async (page: number, search: string) => {
+      const reqId = ++requestSeqRef.current
+      try {
+        setLoading(true)
+        setError(null)
+        const response = await usersService.getAllUsers({
+          page,
+          pageSize: PAGE_SIZE,
+          role: 'admin',
+          search: search || undefined,
+        })
+        if (reqId !== requestSeqRef.current) return
+
+        const payload = response.data
+        const rawResults = Array.isArray(payload?.results) ? payload.results : []
+        // Filtrage défensif : exclure tout Super Admin de la liste éditable
+        const adminUsers = rawResults.filter(
+          (u: UserData) => u.is_staff && !u.is_superuser
+        )
+        const resolvedCount =
+          typeof payload?.count === 'number' ? payload.count : adminUsers.length
+
+        setUsers(adminUsers)
+        setTotalCount(resolvedCount)
+        if (typeof payload?.counts?.super_admins === 'number') {
+          setSuperAdminCount(payload.counts.super_admins)
+        }
+      } catch (err: any) {
+        if (reqId !== requestSeqRef.current) return
+        const message = err?.message || 'Erreur lors du chargement des administrateurs'
+        setError(message)
+        setUsers([])
+        setTotalCount(null)
+        showToast(message, 'error')
+      } finally {
+        if (reqId === requestSeqRef.current) {
+          setLoading(false)
+        }
+      }
+    },
+    [showToast]
+  )
 
   useEffect(() => {
     if (isSuperAdmin) {
-      loadUsers()
+      void loadUsers(currentPage, debouncedSearch)
     }
-  }, [isSuperAdmin])
+  }, [isSuperAdmin, currentPage, debouncedSearch, loadUsers])
 
-  const loadUsers = async () => {
-    try {
-      setLoading(true)
-      const response = await usersService.getAllUsers(1, 100)
-      if (response.data) {
-        // Filtrer pour ne montrer que les admins non super-admins
-        const results = response.data.results || []
-        const adminUsers = results.filter(
-          (u: UserData) => u.is_staff && !u.is_superuser
-        )
-        setUsers(adminUsers)
-      }
-    } catch (err: any) {
-      showToast(err.message || 'Erreur lors du chargement des utilisateurs', 'error')
-    } finally {
-      setLoading(false)
-    }
-  }
+  const totalPages = Math.max(1, Math.ceil((totalCount || 0) / PAGE_SIZE))
 
   const handleSelectUser = (user: UserData) => {
     setSelectedUser(user)
-    setUserPermissions(user.permissions || [])
+    setUserPermissions(Array.isArray(user.permissions) ? user.permissions : [])
   }
 
   const togglePermission = (permissionId: string) => {
@@ -61,7 +132,7 @@ const PermissionsManagementPage: React.FC = () => {
   const toggleGroupPermissions = (groupPermissions: { id: string; label: string }[]) => {
     const groupIds = groupPermissions.map(p => p.id)
     const allSelected = groupIds.every(id => userPermissions.includes(id))
-    
+
     if (allSelected) {
       // Désélectionner tout le groupe
       setUserPermissions(prev => prev.filter(p => !groupIds.includes(p)))
@@ -85,23 +156,17 @@ const PermissionsManagementPage: React.FC = () => {
     try {
       setActionLoading(true)
       await usersService.updateUser(selectedUser.id, {
-        permissions: userPermissions
+        permissions: userPermissions,
       })
       showToast('Permissions mises à jour avec succès', 'success')
-      loadUsers()
       setSelectedUser(null)
+      await loadUsers(currentPage, debouncedSearch)
     } catch (err: any) {
-      showToast(err.message || 'Erreur lors de la mise à jour des permissions', 'error')
+      showToast(err?.message || 'Erreur lors de la mise à jour des permissions', 'error')
     } finally {
       setActionLoading(false)
     }
   }
-
-  const filteredUsers = users.filter(user =>
-    user.username?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    user.email?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    `${user.first_name} ${user.last_name}`.toLowerCase().includes(searchQuery.toLowerCase())
-  )
 
   if (!isSuperAdmin) {
     return (
@@ -120,25 +185,72 @@ const PermissionsManagementPage: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div>
-        <h1 className="text-3xl font-bold text-gray-900 flex items-center gap-3">
-          <Shield className="text-indigo-600" />
-          Gestion des Permissions
-        </h1>
-        <p className="text-gray-600 mt-2">
-          Contrôlez précisément les accès de chaque administrateur
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-bold text-gray-900 flex items-center gap-3">
+            <Shield className="text-indigo-600" />
+            Gestion des Permissions
+          </h1>
+          <p className="text-gray-600 mt-2">
+            Contrôlez précisément les accès de chaque administrateur
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void loadUsers(currentPage, debouncedSearch)}
+          disabled={loading}
+          className="inline-flex items-center gap-2 self-start sm:self-auto px-4 py-2 bg-white border border-gray-200 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors disabled:opacity-50 text-sm font-medium"
+        >
+          <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
+          Actualiser
+        </button>
+      </div>
+
+      {/* Note Super Admin */}
+      <div className="bg-indigo-50/70 border border-indigo-100 rounded-xl px-4 py-3 flex items-start gap-3 text-sm text-indigo-900">
+        <Info className="w-4 h-4 text-indigo-600 flex-shrink-0 mt-0.5" aria-hidden="true" />
+        <p>
+          Les super administrateurs
+          {superAdminCount !== null ? ` (${superAdminCount})` : ''} disposent automatiquement de
+          toutes les permissions et sont exclus de cette liste.
+          {totalCount !== null && !error && (
+            <span className="ml-1 font-medium text-indigo-700">
+              {totalCount} administrateur{totalCount > 1 ? 's' : ''} gérable{totalCount > 1 ? 's' : ''}.
+            </span>
+          )}
         </p>
       </div>
 
+      {error && (
+        <div
+          role="alert"
+          className="bg-red-50 border border-red-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-3 text-red-700">
+            <AlertCircle className="w-5 h-5 flex-shrink-0" aria-hidden="true" />
+            <span className="text-sm font-medium">{error}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadUsers(currentPage, debouncedSearch)}
+            disabled={loading}
+            className="self-start sm:self-auto px-3.5 py-1.5 text-sm font-medium bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors disabled:opacity-50"
+          >
+            Réessayer
+          </button>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Liste des utilisateurs */}
-        <div className="lg:col-span-1 bg-white rounded-xl shadow-sm border border-gray-200">
+        <div className="lg:col-span-1 bg-white rounded-xl shadow-sm border border-gray-200 flex flex-col">
           <div className="p-4 border-b border-gray-200">
             <div className="relative">
               <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" size={20} />
               <input
                 type="text"
                 placeholder="Rechercher un admin..."
+                aria-label="Rechercher un administrateur"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
@@ -146,45 +258,90 @@ const PermissionsManagementPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="divide-y divide-gray-200 max-h-[600px] overflow-y-auto">
+          <div className="divide-y divide-gray-200 max-h-[600px] overflow-y-auto flex-1">
             {loading ? (
-              <div className="p-8 text-center">
+              <div className="p-8 text-center" role="status" aria-label="Chargement des administrateurs">
                 <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600 mx-auto"></div>
               </div>
-            ) : filteredUsers.length === 0 ? (
+            ) : error ? (
               <div className="p-8 text-center text-gray-500">
-                <User className="mx-auto h-12 w-12 text-gray-400 mb-2" />
-                <p>Aucun administrateur trouvé</p>
+                <AlertCircle className="mx-auto h-10 w-10 text-red-300 mb-2" aria-hidden="true" />
+                <p className="font-medium text-gray-700">Liste des administrateurs indisponible</p>
+                <p className="text-xs text-gray-500 mt-1">
+                  Impossible de récupérer les comptes administrateurs pour le moment.
+                </p>
+              </div>
+            ) : users.length === 0 ? (
+              <div className="p-8 text-center text-gray-500">
+                <User className="mx-auto h-12 w-12 text-gray-400 mb-2" aria-hidden="true" />
+                <p>
+                  {debouncedSearch
+                    ? 'Aucun administrateur ne correspond à votre recherche'
+                    : 'Aucun administrateur trouvé'}
+                </p>
               </div>
             ) : (
-              filteredUsers.map(user => (
-                <button
-                  key={user.id}
-                  onClick={() => handleSelectUser(user)}
-                  className={`w-full p-4 text-left hover:bg-gray-50 transition-colors ${
-                    selectedUser?.id === user.id ? 'bg-indigo-50 border-l-4 border-indigo-600' : ''
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="flex-1 min-w-0">
-                      <p className="font-medium text-gray-900 truncate">
-                        {user.first_name} {user.last_name}
-                      </p>
-                      <p className="text-sm text-gray-500 truncate">{user.email}</p>
-                      <p className="text-xs text-gray-400 mt-1">
-                        {user.permissions?.length || 0} permission(s)
-                      </p>
+              users.map(user => {
+                const displayName = getAdminDisplayName(user)
+                const contactLine = getAdminContactLine(user)
+                return (
+                  <button
+                    key={user.id}
+                    type="button"
+                    onClick={() => handleSelectUser(user)}
+                    className={`w-full p-4 text-left hover:bg-gray-50 transition-colors ${
+                      selectedUser?.id === user.id ? 'bg-indigo-50 border-l-4 border-indigo-600' : ''
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex-1 min-w-0">
+                        <p className="font-medium text-gray-900 truncate">{displayName}</p>
+                        {contactLine && (
+                          <p className="text-sm text-gray-500 truncate">{contactLine}</p>
+                        )}
+                        <p className="text-xs text-gray-400 mt-1">
+                          {user.permissions?.length || 0} permission(s)
+                        </p>
+                      </div>
+                      {user.is_active ? (
+                        <CheckCircle className="text-green-500 flex-shrink-0 ml-2" size={20} />
+                      ) : (
+                        <XCircle className="text-red-500 flex-shrink-0 ml-2" size={20} />
+                      )}
                     </div>
-                    {user.is_active ? (
-                      <CheckCircle className="text-green-500 flex-shrink-0 ml-2" size={20} />
-                    ) : (
-                      <XCircle className="text-red-500 flex-shrink-0 ml-2" size={20} />
-                    )}
-                  </div>
-                </button>
-              ))
+                  </button>
+                )
+              })
             )}
           </div>
+
+          {!error && totalPages > 1 && (
+            <div className="px-4 py-3 border-t border-gray-200 flex items-center justify-between text-xs text-gray-600">
+              <span>
+                Page {currentPage} sur {totalPages}
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                  disabled={loading || currentPage <= 1}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-gray-200 hover:bg-gray-50 disabled:opacity-50"
+                >
+                  <ChevronLeft size={14} />
+                  Précédent
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                  disabled={loading || currentPage >= totalPages}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-gray-200 hover:bg-gray-50 disabled:opacity-50"
+                >
+                  Suivant
+                  <ChevronRight size={14} />
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Panneau de permissions */}
@@ -195,12 +352,16 @@ const PermissionsManagementPage: React.FC = () => {
                 <div className="flex items-center justify-between">
                   <div>
                     <h2 className="text-xl font-bold text-gray-900">
-                      {selectedUser.first_name} {selectedUser.last_name}
+                      {getAdminDisplayName(selectedUser)}
                     </h2>
-                    <p className="text-sm text-gray-500 mt-1">{selectedUser.email}</p>
+                    <p className="text-sm text-gray-500 mt-1">
+                      {getAdminContactLine(selectedUser)}
+                    </p>
                   </div>
                   <button
+                    type="button"
                     onClick={() => setSelectedUser(null)}
+                    aria-label="Fermer le panneau de permissions"
                     className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
                   >
                     <X size={20} />
@@ -219,6 +380,7 @@ const PermissionsManagementPage: React.FC = () => {
                         <div className="flex items-center justify-between mb-3">
                           <h3 className="font-semibold text-gray-900">{groupName}</h3>
                           <button
+                            type="button"
                             onClick={() => toggleGroupPermissions(permissions)}
                             className={`text-xs px-3 py-1 rounded-full font-medium transition-colors ${
                               allSelected
@@ -258,6 +420,7 @@ const PermissionsManagementPage: React.FC = () => {
                   <strong>{userPermissions.length}</strong> permission(s) sélectionnée(s)
                 </p>
                 <button
+                  type="button"
                   onClick={handleSavePermissions}
                   disabled={actionLoading}
                   className="flex items-center gap-2 px-6 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50 transition-colors"
