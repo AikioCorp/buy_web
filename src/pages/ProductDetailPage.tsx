@@ -465,8 +465,8 @@ export function ProductDetailPage() {
       <div className="min-h-screen bg-gray-50 flex items-center justify-center">
         <div className="text-center">
           <Package className="h-24 w-24 text-gray-300 mx-auto mb-4" />
-          <h2 className="text-2xl font-bold text-gray-700 mb-2">Produit introuvable ou indisponible</h2>
-          <p className="text-gray-500 mb-6">Ce produit n'existe pas, a été désactivé ou n'est plus disponible.</p>
+          <h2 className="text-2xl font-bold text-gray-700 mb-2">Oups, ce produit n'est plus en vente</h2>
+          <p className="text-gray-500 mb-6">Le vendeur l'a retiré de la boutique. Découvrez nos autres produits, vous y trouverez peut-être mieux.</p>
           <Link to="/products" className="text-[#0f4c2b] hover:underline font-medium">
             ← Retour aux produits
           </Link>
